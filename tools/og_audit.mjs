@@ -21,7 +21,9 @@ async function ev(expr) {
   return r.result.value;
 }
 async function shot(name) { const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(SHOT, name + '.png'), Buffer.from(r.data, 'base64')); }
+const trace = [];
 async function click(rel) {
+  trace.push('click:' + rel); if (trace.length > 8) trace.shift();
   const r = await ev(`(function(){ var hs = window.__og.layers(); var h = hs[hs.length-1]; var els = h.root.querySelectorAll('[data-path]'); var suf = '/' + ${JSON.stringify(rel)}; for (var i=0;i<els.length;i++){ if (els[i].dataset.path === h.name + '/' + ${JSON.stringify(rel)} || els[i].dataset.path.endsWith(suf)) { els[i].click(); return 'ok'; } } return 'MISSING'; })()`);
   if (r !== 'ok') throw new Error('click ' + rel + ': ' + r);
   await sleep(140);
@@ -84,6 +86,7 @@ const AUDIT_FN = `window.__audit = function(tag){
 
 const report = {}; // tag -> violations
 async function audit(tag, doShot) {
+  trace.push('audit:' + tag); if (trace.length > 8) trace.shift();
   const v = await ev(`JSON.stringify(window.__audit(${JSON.stringify(tag)}))`);
   const arr = JSON.parse(v || '[]');
   const seen = new Set(); const uniq = [];
@@ -120,15 +123,19 @@ try {
   await click('node_down/lay_btn/btn_jw'); await sleep(200); await audit('04-msg'); await click('btn_exit'); await sleep(120);
   await click('node_down/lay_btn/btn_bz'); await sleep(200); await audit('04b-msg-bz'); await click('btn_exit'); await sleep(120);
 
-  // 练功房：天数弹窗 + 结果
+  // 练功房：天数弹窗 → 原版 WLiangf 窗口（事件步进 + 奖励）
   await clickCard('练功房'); await audit('05-usedays'); await shot('05-usedays');
-  await click('node_use_days/btn_confirm'); await sleep(280); await audit('06-liangf-result'); await shot('06-liangf-result');
-  await click('btn_exit'); await sleep(150);
+  await click('node_use_days/btn_confirm'); await sleep(280); await audit('06-liangf-win'); await shot('06-liangf-win');
+  for (let i = 0; i < 4; i++) { await click('btn_next'); await sleep(60); }
+  await audit('06b-liangf-reward'); await shot('06b-liangf-reward');
+  await click('lay_btn/btn_confirm'); await sleep(150);
 
-  // 藏经阁：固定天数确认 + 结果
+  // 藏经阁：固定天数确认 → 原版 WCangjg 窗口
   await clickCard('藏经阁'); await audit('07-usedays2'); await shot('07-usedays2');
-  await click('node_use_days2/btn_confirm'); await sleep(280); await audit('08-cangjg-result'); await shot('08-cangjg-result');
-  await click('btn_exit'); await sleep(150);
+  await click('node_use_days2/btn_confirm'); await sleep(280); await audit('08-cangjg-win'); await shot('08-cangjg-win');
+  for (let i = 0; i < 4; i++) { await click('btn_next'); await sleep(60); }
+  await audit('08b-cangjg-reward'); await shot('08b-cangjg-reward');
+  await click('btn_confirm'); await sleep(150);
 
   // 信息 / 破境
   await click('node_down/lay_btn/btn_xx'); await sleep(240); await audit('09-xinxi'); await shot('09-xinxi');
@@ -152,10 +159,10 @@ try {
   await ev(`(function(){ var S=window.__og.state(), X=window.XXRS, D=X.D;
     function add(c){ X.addCl(S,c[0],c[1],c[2]); }
     X.addGong(S,11001); X.addGong(S,11002); X.addGong(S,11003);
-    var a=X.addLs(S,21001); X.addLs(S,21002); X.equipLs(S,a.sid,true);
+    var a=X.addLs(S,21001); X.addLs(S,21002); X.addLs(S,21003); X.equipLs(S,a.sid,true);
     X.addLq(S,51001); X.addLq(S,52002);
     X.addDy(S,41001,3); X.addDy(S,42001,2); X.addDy(S,44001,2); X.addDy(S,45001,1); X.addDy(S,45002,1);
-    X.addCl(S,'lc',31001,5); X.addCl(S,'lc',31002,3); X.addCl(S,'zc',61001,4); X.addCl(S,'lh',201,6);
+    X.addCl(S,'lc',31001,25); X.addCl(S,'lc',31002,5); X.addCl(S,'zc',61001,4); X.addCl(S,'zc',61005,3); X.addCl(S,'lh',201,6);
     S.bw[90101]={id:90101,lv:1,num:3}; S.sq[1001]={id:1001,lv:1}; S.yh.list.push(10001); S.ly[2001]={id:2001,num:2};
     X.recalc(S); X.rollActions(S); return 'seeded';
   })()`);
@@ -191,6 +198,68 @@ try {
   await click('node_top/node_power/lay_power/btn_hurt'); await sleep(260); await audit('28-hurt'); await shot('28-hurt');
   await click('btn_over'); await sleep(150);
 
+  // ===== 各行动专属窗口（用审计钩子以引擎副本生成真实结果后打开） =====
+  const openAudit = async (kind) => { const r = await ev(`(function(){ var h=window.__og.auditOpen(${JSON.stringify(kind)}); return h ? h.name : 'null'; })()`); await sleep(200); return r; };
+  const layersNow = async () => await ev(`JSON.stringify(window.__og.layers().map(function(h){return h.name;}))`);
+  // 地点探索：事件步进 → 发现灵兽 → 捕捉 / 击杀结果面板
+  let r = await openAudit('WLocal'); await audit('30-local-events'); await shot('30-local-events');
+  for (let i = 0; i < 4; i++) { await click('btn_next'); await sleep(60); }
+  await audit('30b-local-find'); await shot('30b-local-find');
+  // 击杀（引擎副本无 pending → 结果面板以失败文案呈现，但界面路径全走一遍）
+  await click('node_res/node_find/btn_js'); await sleep(150); await audit('30c-local-js-result');
+  await click('node_js/btn_confirm'); await sleep(120);
+  // 捕捉
+  r = await openAudit('WLocal');
+  for (let i = 0; i < 4; i++) { await click('btn_next'); await sleep(40); }
+  await click('node_res/node_find/btn_bz'); await sleep(150); await audit('30d-local-bz-result'); await shot('30d-local-bz-result');
+  await click('node_bz/btn_confirm'); await sleep(120);
+  // 采药
+  await openAudit('WCaiyao'); await audit('31-caiyao-events'); await shot('31-caiyao-events');
+  for (let i = 0; i < 4; i++) { await click('btn_next'); await sleep(50); }
+  await audit('31b-caiyao-done'); await click('btn_confirm'); await sleep(150);
+  // 炼丹：选择 → 结果
+  await openAudit('WLiandf1'); await audit('32-liandf1'); await shot('32-liandf1');
+  await click('node_layout/node_event_clone'); await sleep(60);
+  await click('btn_confirm'); await sleep(250); await audit('33-liandf-win'); await shot('33-liandf-win');
+  for (let i = 0; i < 4; i++) { await click('btn_next'); await sleep(50); }
+  await audit('33b-liandf-reward'); await shot('33b-liandf-reward'); await click('btn_confirm'); await sleep(150);
+  // 炼器：选择 → 结果
+  await openAudit('WDuanzaofan1'); await audit('34-duanzaofan1'); await shot('34-duanzaofan1');
+  await click('node_top/btn_slc'); await sleep(100); await audit('34b-duanzaofan1-slc');
+  await click('node_top/node_slc'); await sleep(80);
+  await click('btn_confirm'); await sleep(250); await audit('35-duanzaofan-win'); await shot('35-duanzaofan-win');
+  for (let i = 0; i < 4; i++) { await click('btn_next'); await sleep(50); }
+  await audit('35b-duanzaofan-reward'); await shot('35b-duanzaofan-reward'); await click('btn_confirm'); await sleep(150);
+  // 宗门任务：选择 → 结果
+  await ev(`(function(){ var S=window.__og.state(); S.actInfo.totalDays=30; S.actInfo.actList=[923]; return 1; })()`);
+  await openAudit('WZongmenrenwu1'); await audit('36-renwu1'); await shot('36-renwu1');
+  await click('node_rw/node_layout/node_event_clone'); await sleep(100);
+  await click('btn_confirm'); await sleep(250); await audit('37-renwu-result'); await shot('37-renwu-result');
+  for (let i = 0; i < 3; i++) { await click('btn_next'); await sleep(50); }
+  await audit('37b-renwu-reward'); await click('btn_exit'); await sleep(120);
+  // 破境丹选枚数 WXinxi2（把境界设为元婴初期，rate_dany=750、rate=7000 才有可服用的丹）
+  await ev(`(function(){ var S=window.__og.state(); S.base.state=13; S.base.pjAdd=0; S.base.xiuwei=99999999; window.__og.refresh(); return 1; })()`);
+  await click('node_down/lay_btn/btn_xx', 0); await sleep(200);
+  await click('node_info/node_pj/btn_pj'); await sleep(200);
+  await click('node_rate/btn_pj'); await sleep(220); await audit('38-xinxi2'); await shot('38-xinxi2');
+  await ev(`(function(){ var h=window.__og.layers().slice(-1)[0]; var inp=h.find('slider').querySelector('input[type=range]'); inp.value=2; inp.dispatchEvent(new Event('input',{bubbles:true})); return inp.value; })()`);
+  await audit('38b-xinxi2-max');
+  await click('btn_confirm'); await sleep(200); await audit('38c-xinxi2-result'); await click('btn_exit'); await sleep(150);
+  await click('btn_back'); await sleep(150);
+  // 融合结果窗口（功法 / 灵兽 / 灵器）
+  await click('node_down/lay_btn/btn_gf', 0); await sleep(220);
+  await click('node_btn/btn_rh'); await sleep(150); await click('node_rh/btn_add_all'); await sleep(120); await click('node_rh/btn_rh'); await sleep(220);
+  await audit('39-fuse-gongfa'); await shot('39-fuse-gongfa'); await click('btn_exit'); await sleep(120);
+  await click('btn_back'); await sleep(150);
+  await click('node_down/lay_btn/btn_ls', 0); await sleep(220);
+  await click('node_btn/btn_rh'); await sleep(150); await click('node_rh/btn_add_all'); await sleep(120); await click('node_rh/btn_rh'); await sleep(220);
+  await audit('40-fuse-lingshou'); await shot('40-fuse-lingshou'); await click('btn_exit'); await sleep(120);
+  await click('btn_exit'); await sleep(150);
+  await click('node_down/lay_btn/btn_lq', 0); await sleep(220);
+  await click('node_btn/btn_rh'); await sleep(150); await click('node_rh/btn_add_all'); await sleep(120); await click('node_rh/btn_rh'); await sleep(220);
+  await audit('41-fuse-lingqi'); await shot('41-fuse-lingqi'); await click('btn_exit'); await sleep(120);
+  await click('btn_exit'); await sleep(150);
+
   // 输出报告
   let total = 0;
   for (const tag in report) {
@@ -205,6 +274,7 @@ try {
   if (total || jsErrors.length) process.exitCode = 2;
 } catch (e) {
   console.error('AUDIT FAILED:', e.message);
+  try { console.error('  trace:', trace.join(' -> ')); console.error('  layers:', await ev(`JSON.stringify(window.__og.layers().map(function(h){return h.name;}))`)); await shot('99-audit-fail'); } catch (e2) { }
   process.exitCode = 1;
 } finally {
   try { ws && ws.close(); } catch (e) { }

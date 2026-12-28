@@ -417,84 +417,31 @@
   /* ---------------- 行动入口 ---------------- */
   function onCardClick(a) {
     if (E.UNSUPPORTED[a.form]) return msg('未复刻', '「' + E.UNSUPPORTED[a.form] + '」在原版依赖 NPC / 独立子系统，本次复刻未包含（点击不消耗天数）。');
-    if ([5, 6, 8].indexOf(a.form) >= 0) { execAction(a, a.form === 8 ? 0 : a.days); return; }
+    if (a.form === 5) return winLiandf1(a);
+    if (a.form === 6) return winDuanzaofan1(a);
+    if (a.form === 8) return startRenwu(a);
     if (a.days_add === 0) showUseDays2(a); else showUseDays(a);
   }
 
   function execAction(a, days) {
-    var res, title = a.name, html = '';
+    var res;
     if (a.form === 1) {
-      res = E.startAction(S, a.id);
-      if (!res.ok) return msg('提示', res.msg);
-      html = res.lines.join('\n') + '\n发现功法：' + itemStr(res.gong.name, res.gong.grade) + ' ' + '[' + kindText(res.gong.kind, res.gong.pin) + ']' + (res.match ? '' : '\n<color=#f53838>该功法属性与自身灵根不匹配，无法修炼</color>');
-      title = '藏经阁';
-    } else if (a.form === 2) {
-      res = E.startAction(S, a.id, { days: days });
-      if (!res.ok) return msg('提示', res.msg);
-      title = '练功房 · 修炼' + res.days + '天';
-      html = res.buffs.map(function (b) { return b.name + 'x' + b.num; }).join('  ') + '\n综合评估：' + res.desc + '\n修为+' + showVal(res.rwd);
-      PEND = { videoRwd: (S.base.gameTime >= 6 && res.mul === 1) ? null : null };
-    } else if (a.form === 3) {
-      res = E.startAction(S, a.id, { days: days });
-      if (!res.ok) return msg('提示', res.msg);
-      if (!res.found) {
-        finishActRefresh();
-        return msg(a.name, res.lines.join('\n') + '\n<color=#9aa>未发现灵兽</color>');
-      }
-      var sh = res.shou;
-      var bz = Math.min(100, res.catchRate / 100 + E.luckyRate(S, 1) * 100), js = Math.min(100, res.killRate / 100 + E.luckyRate(S, 2) * 100);
-      var htm = res.lines.join('\n') + '\n遭遇灵兽：' + itemStr(sh.name, sh.grade) + ' [' + kindText(sh.kind, sh.pin) + ']\n捕捉成功率 ' + bz.toFixed(2) + '% · 击杀成功率 ' + js.toFixed(2) + '%';
-      choice('遭遇灵兽', htm, '捕 捉', '击 杀', function () {
-        var r = E.exploreResolve(S, 'catch');
-        finishActRefresh();
-        msg('捕捉结果', r.success ? '捕捉成功！获得 ' + itemStr(sh.name, sh.grade) : '捕捉失败，' + sh.name + '逃走了');
-      }, function () {
-        var r = E.exploreResolve(S, 'kill');
-        finishActRefresh();
-        if (r.success) msg('击杀结果', '成功击杀！' + (r.lhId ? '挖到 ' + itemStr(r.lh.name, r.lh.grade) + ' x1' : '可惜什么都没挖到'));
-        else if (r.hurt) msg('击杀结果', '<color=#f53838>击杀失败！身受' + hurtNames[r.hurt] + '</color>\n战力-' + [0, 30, 50, 70][r.hurt] + '%，持续' + [0, 1, 2, 4][r.hurt] + '个月');
-        else msg('击杀结果', '击杀失败，你毫发无伤地逃走了');
-      });
-      return;
-    } else if (a.form === 4) {
-      res = E.startAction(S, a.id, { days: days });
-      if (!res.ok) return msg('提示', res.msg);
-      title = '采药 · ' + res.days + '天';
-      html = res.text + '\n' + res.list.map(function (g) { return itemStr(g.name, g.grade) + 'x' + g.num; }).join('  ');
-    } else if (a.form === 5) {
-      res = E.startAction(S, a.id, { mode: 0 });
-      title = '炼丹';
-      if (!res.ok) html = '<color=#f53838>' + res.msg + '</color>';
-      else html = res.out.map(function (o) { return itemStr(o.name, o.grade) + 'x' + o.num; }).join('\n') + '\n消耗灵草：' + res.consumed.map(function (c) { return c.name + 'x' + c.num; }).join('、');
-    } else if (a.form === 6) {
-      res = E.startAction(S, a.id, { dzType: 1, useLh: false });
-      title = '铸造';
-      if (!res.ok) html = '<color=#f53838>' + res.msg + '</color>';
-      else html = res.out.map(function (o) { return itemStr(o.name, Math.max(1, o.kind)) + ' ' + kindText(o.kind, o.pin); }).join('\n');
-    } else if (a.form === 8) {
-      res = E.startAction(S, a.id);
-      if (!res.ok) return msg('提示', res.msg);
-      var used = 0, ids = [];
-      res.offer.forEach(function (o) { if (used + o.days <= S.actInfo.totalDays) { ids.push(o.id); used += o.days; } });
-      var rr = E.renwuResolve(S, ids);
-      title = '宗门任务';
-      html = rr.details.map(function (d) { return (d.success ? '<color=#36A800>[成功]</color>' : '<color=#f53838>[失败]</color>') + d.content + '（' + d.days + '天）'; }).join('\n') + '\n获得 ' + rr.gx + ' 贡献、' + rr.ls + ' 灵石（耗时' + rr.total + '天）';
-    } else {
-      return msg('未复刻', '该玩法尚未复刻');
+      res = E.startAction(S, a.id); if (!res.ok) return msg('提示', res.msg);
+      save(); refreshHall(); return winCangjg(res);
     }
-    finishActRefresh();
-    if (a.form === 2 && S.base.gameTime >= 6) {
-      // 练功房：第 6 月起原版可看广告 x3 修为（复刻版用弹窗按钮模拟）
-      var gain = res.rwd;
-      choice(title, html, '确 定', '', function () { if (res && res.rwd && S.base.gameTime >= 6) { /* nothing */ } }, null, null);
-      // 自定义：把右侧按钮改回普通按钮并设为“广告 x3修为”
-      var top = L[L.length - 1];
-      var el = top.find('btn_vedio'); var lm = q(el, 'label_mul'); if (lm) elText(lm, 'x 3修为'); var z = q(el, 'zjt02'); if (z) z.style.display = ''; var lab = q(el, 'Label'); if (lab) elText(lab, '广告');
-      el.style.pointerEvents = 'auto';
-      top.on('btn_vedio', function () { S.base.xiuwei += gain * 2; save(); refreshHall(); removeLayer(top); });
-      return;
+    if (a.form === 2) {
+      res = E.startAction(S, a.id, { days: days }); if (!res.ok) return msg('提示', res.msg);
+      save(); refreshHall(); return winLiangf(res);
     }
-    msg(title, html);
+    if (a.form === 3) {
+      res = E.startAction(S, a.id, { days: days }); if (!res.ok) return msg('提示', res.msg);
+      save(); refreshHall(); return winLocal(res, days);
+    }
+    if (a.form === 4) {
+      res = E.startAction(S, a.id, { days: days }); if (!res.ok) return msg('提示', res.msg);
+      save(); refreshHall(); return winCaiyao(res);
+    }
+    msg('提示', '该行动尚未接入');
   }
   function finishActRefresh() { save(); refreshHall(); }
 
@@ -568,8 +515,10 @@
     h.show('node_top/node_next/label_name', true);
     render();
     h.on('node_rate/btn_pj', function () {
-      var r = E.usePojing(S, 1); if (!r.ok) return msg('提示', r.msg);
-      save(); render(); msg('破境丹', r.msg, { onClose: function () { render(); } });
+      var info = E.breakInfo(S);
+      if (info.max) return;
+      if (info.pillMax <= 0) return msg('提示', info.pills ? '当前突破成功率已满，无需再服用破境丹' : '没有破境丹（可在炼丹时随机获得）');
+      winXinxi2(function () { save(); render(); });
     });
     h.on('btn_confirm', function () {
       var before = E.power(S);
@@ -710,7 +659,7 @@
       var r = E.fuse(S, 1, fuseSel.slice());
       if (!r.ok) return msg('提示', r.msg);
       fuseSel = []; save(); refreshHall(); renderFuse();
-      msg('融合结果', '恭喜获得\n' + itemStr(r.table[r.newId].name, r.table[r.newId].grade) + '  [' + kindText(r.target.kind, r.target.pin) + ']' + (r.bonus ? '\n触发额外加成，跳阶！' : ''));
+      winFuseResult(1, r);
     });
     h.on('btn_back', function () { removeLayer(h); refreshHall(); });
     tabs(); renderList('sy');
@@ -881,7 +830,7 @@
       var r = E.fuse(S, isLs ? 2 : 3, fuseSel.slice());
       if (!r.ok) return msg('提示', r.msg);
       fuseSel = []; refresh();
-      msg('融合结果', '恭喜获得\n' + itemStr(r.table[r.newId].name, r.table[r.newId].grade) + '  [' + kindText(r.target.kind, r.target.pin) + ']' + (r.bonus ? '\n触发额外加成，跳阶！' : ''));
+      winFuseResult(isLs ? 2 : 3, r);
     });
     h.on('btn_exit', function () { removeLayer(h); refreshHall(); });
     tabs(); renderList('sy');
@@ -1144,6 +1093,383 @@
     return h;
   }
 
+  /* ================= 各行动专属原版窗口 ================= */
+  function relayout(h) { try { UI.applyLayouts(h.stage); UI.fitShrink(h.stage); } catch (e) { } }
+  // 事件行 Label 的 prefab 占位盒很窄（如 196×40），原版靠自动扩节点显示长句；这里把节点盒加宽并保持居中，避免被过度缩字
+  function widen(el, w) { if (!el) return; el.style.width = w + 'px'; el.style.left = '50%'; el.style.marginLeft = (-w / 2) + 'px'; }
+  // 还原 prefab 编辑态位置并停用该节点上的布局器（用于原版“子节点靠编辑器手摆、布局器只会横向重排”的小部件）
+  function restoreAuthored(el) {
+    if (!el || !el._base) return;
+    function fix(node) { node.style.left = node._base.leftNum + 'px'; node.style.bottom = node._base.bottomNum + 'px'; node.style.top = 'auto'; node.style.width = node._nd.w + 'px'; node.style.height = node._nd.h + 'px'; node._curW = null; node._curH = null; }
+    el.dataset.manual = '1';
+    fix(el);
+    Array.prototype.forEach.call(el.children, function (c) { if (c.classList && c.classList.contains('og-node') && c._base) fix(c); });
+  }
+  function layoutKids(h) { return Array.prototype.filter.call(h.find('node_layout').children, function (c) { return c.classList && c.classList.contains('og-node'); }); }
+  function stepDriver(h, count, onFinish) {
+    var kids = layoutKids(h);
+    kids.forEach(function (k) { k.style.display = 'none'; });
+    var idx = 0, total = Math.min(count, kids.length);
+    var btnNext = h.find('btn_next');
+    function finish() { if (btnNext) btnNext.style.display = 'none'; onFinish(); relayout(h); }
+    function next() {
+      if (idx < total) { kids[idx].style.display = ''; idx++; relayout(h); return; }
+      finish();
+    }
+    if (btnNext) h.on('btn_next', next, false);
+    if (btnNext) { btnNext.style.pointerEvents = 'auto'; btnNext.style.cursor = 'pointer'; }
+    next();
+    return { next: next };
+  }
+
+  // 藏经阁 WCangjg
+  function winCangjg(res) {
+    var h = addLayer('WCangjg');
+    h.hide('node_reward'); h.hide('btn_confirm');
+    var kids = layoutKids(h);
+    kids.forEach(function (k, i) { var el = k.querySelector('[data-name="New Label"]'); if (el) { widen(el, 560); if (res.lines[i] !== undefined) setLabel(el, res.lines[i]); } });
+    stepDriver(h, res.lines.length, function () {
+      h.show('node_reward'); h.show('btn_confirm'); h.hide('btn_next');
+      var g = res.gong;
+      setRich(h.find('node_reward/label_name'), itemStr('[' + g.name + ']', g.grade));
+      setLabel(h.find('node_reward/label_pin'), kindText(g.kind, g.pin));
+      var gid = res.gongId || (res.item && res.item.id);
+      setLabel(h.find('node_reward/New Layout/label_power'), showVal(D.gongUp[gid][0].power));
+      var eq = S.gf.list.some(function (x) { return x.use === 1 && x.id === gid; });
+      setLabel(h.find('node_reward/label_desc'), !res.match ? '该功法属性与自身灵根不匹配，无法修炼' : (eq ? '已修炼该功法' : '可修炼该功法'));
+    });
+    h.on('btn_confirm', function () { removeLayer(h); });
+    return h;
+  }
+
+  // 练功房 WLiangf
+  function winLiangf(res) {
+    var h = addLayer('WLiangf');
+    h.hide('node_reward'); h.hide('lay_btn'); h.hide('btn_next');
+    var lines = res.buffs.map(function (b) { return esc(b.name) + b.num + '次'; });
+    lines.push('综合评估 ' + itemStr(res.desc, res.grade));
+    var kids = layoutKids(h);
+    kids.forEach(function (k, i) { var el = k.querySelector('[data-name="New Label"]'); if (el) { widen(el, 560); if (lines[i] !== undefined) setRich(el, lines[i]); } });
+    var canVideo = S.base.gameTime >= 6, done = false;
+    stepDriver(h, lines.length, function () {
+      h.show('node_reward'); h.show('lay_btn'); h.hide('btn_next');
+      setLabel(h.find('node_reward/lay_rwd/label_rwd'), showVal(res.rwd));
+      h.show('lay_btn/btn_confirm');
+      if (canVideo) { h.show('lay_btn/btn_vedio'); setLabel(h.find('lay_btn/btn_vedio/label_mul'), '修为x3'); }
+      else h.hide('lay_btn/btn_vedio');
+    });
+    h.on('lay_btn/btn_confirm', function () { if (done) return; done = true; removeLayer(h); });
+    h.on('lay_btn/btn_vedio', function () {
+      if (done) return; done = true;
+      S.base.xiuwei += res.rwd * 2; save(); refreshHall(); removeLayer(h);
+      msg('提示', '观看视频成功，修为额外 +' + showVal(res.rwd * 2));
+    });
+    return h;
+  }
+
+  // 地点探索 WLocal
+  function winLocal(enc, days) {
+    var h = addLayer('WLocal');
+    h.hide('node_res'); h.hide('node_js'); h.hide('node_bz'); h.hide('btn_next');
+    setLabel(h.find('label_local'), enc.local ? enc.local.name : '');
+    var kids = layoutKids(h);
+    kids.forEach(function (k, i) { var el = k.querySelector('[data-name="New Label"]'); if (el) { widen(el, 560); if (enc.lines[i] !== undefined) setLabel(el, enc.lines[i]); } });
+    var idx = 0, total = enc.lines.length, btnNext = h.find('btn_next'), done = false;
+    function closeAll() { if (done) return; done = true; removeLayer(h); }
+    function next() {
+      if (idx < total) { kids[idx].style.display = ''; idx++; relayout(h); return; }
+      btnNext.style.display = 'none'; h.show('node_res');
+      if (!enc.found) { h.show('node_res/node_notfind'); relayout(h); return; }
+      h.show('node_res/node_find');
+      var sh = enc.shou;
+      setRich(h.find('node_res/node_find/label_name'), itemStr('[' + sh.name + ']', sh.grade));
+      setLabel(h.find('node_res/node_find/label_pin'), kindText(sh.kind, sh.pin));
+      setLabel(h.find('node_res/node_find/lay_power/label_power'), showVal(D.shouUp[enc.shouId][0].power));
+      setLabel(h.find('node_res/node_find/label_jsrate'), '成功率' + Math.floor(enc.killRate) / 100 + '%');
+      setLabel(h.find('node_res/node_find/label_bzrate'), '成功率' + Math.floor(enc.catchRate) / 100 + '%');
+      relayout(h);
+    }
+    h.on('btn_next', next, false); btnNext.style.pointerEvents = 'auto'; btnNext.style.cursor = 'pointer';
+    next();
+    h.on('node_res/node_find/btn_ws', function () { E.exploreResolve(S, 'skip'); save(); refreshHall(); closeAll(); });
+    h.on('node_res/node_find/btn_bz', function () {
+      var r = E.exploreResolve(S, 'catch'); save(); refreshHall();
+      h.hide('node_res'); h.hide('node_js'); h.show('node_bz');
+      setLabel(h.find('node_bz/label_title'), r.success ? '捕捉灵兽成功' : '捕捉灵兽失败');
+      h.show('node_bz/label_sus', r.success); h.show('node_bz/node_sus', r.success); h.show('node_bz/label_fail', !r.success);
+      if (r.success) {
+        setRich(h.find('node_bz/node_sus/label_name'), itemStr('[' + enc.shou.name + ']', enc.shou.grade));
+        setLabel(h.find('node_bz/node_sus/label_pin'), kindText(enc.shou.kind, enc.shou.pin));
+        setLabel(h.find('node_bz/node_sus/lay_power/label_power'), showVal(D.shouUp[enc.shouId][0].power));
+      }
+      relayout(h);
+    });
+    h.on('node_res/node_find/btn_js', function () {
+      var r = E.exploreResolve(S, 'kill'); save(); refreshHall();
+      h.hide('node_res'); h.hide('node_bz'); h.show('node_js');
+      if (r.success) {
+        setLabel(h.find('node_js/label_title'), '成功击杀灵兽！');
+        if (r.lhId) setRich(h.find('node_js/label_desc'), '挖到' + itemStr('[' + r.lh.name + ']', r.lh.grade) + '!!!');
+        else setLabel(h.find('node_js/label_desc'), '什么都没挖到！！！');
+      } else if (r.hurt) {
+        var titles = ['', '灵兽强大，击杀失败！', '灵兽突然狂暴，击杀失败！', '与灵兽死战时遭人偷袭，击杀失败！'];
+        setLabel(h.find('node_js/label_title'), titles[r.hurt]);
+        setRich(h.find('node_js/label_desc'), '你身受<color=#f53838>' + ['', '轻伤', '重伤', '致命伤'][r.hurt] + '</color>！！！');
+      } else { setLabel(h.find('node_js/label_title'), '灵兽逃走，击杀失败！'); setLabel(h.find('node_js/label_desc'), '你毫发无伤！'); }
+      relayout(h);
+    });
+    h.on('node_res/node_notfind/btn_confirm', closeAll);
+    h.on('node_js/btn_confirm', closeAll);
+    h.on('node_bz/btn_confirm', closeAll);
+    return h;
+  }
+
+  // 采药 WCaiyao
+  function winCaiyao(res) {
+    var h = addLayer('WCaiyao');
+    h.hide('btn_confirm');
+    setLabel(h.find('label_days/New Label'), '本次采药' + res.days + '天');
+    var kids = layoutKids(h);
+    kids.forEach(function (k, i) { var ld = k.querySelector('[data-name="label_des"]'); if (ld && res.events[i] !== undefined) setRich(ld, res.events[i]); });
+    stepDriver(h, res.events.length, function () { h.show('btn_confirm'); h.hide('btn_next'); relayout(h); });
+    h.on('btn_confirm', function () { removeLayer(h); });
+    return h;
+  }
+
+  // 炼丹选择 WLiandf1
+  function winLiandf1(a) {
+    var h = addLayer('WLiandf1');
+    var kids = layoutKids(h);
+    var selIdx = 0;
+    var total = 0; Object.keys(S.lc).forEach(function (id) { total += S.lc[id].num; });
+    setLabel(h.find('label_cur/label_cur'), '当前共有灵材 ' + total + '份');
+    function refresh() {
+      kids.forEach(function (k, i) { k.style.filter = i === selIdx ? 'drop-shadow(0 0 8px #ffd27a)' : ''; });
+      var btn = h.find('btn_confirm'); btn.style.opacity = total >= 20 ? 1 : 0.5;
+    }
+    kids.forEach(function (k, i) { k.style.pointerEvents = 'auto'; k.style.cursor = 'pointer'; k.addEventListener('click', function () { selIdx = i; refresh(); }); });
+    refresh();
+    h.on('btn_confirm', function () {
+      if (total < 20) return msg('提示', '最少需准备20份灵材');
+      var mode = [0, 2, 1][selIdx] || 0; // 0随机 / 1先低 / 2先高（界面顺序：随机、优先高级、优先低级）
+      var res = E.startAction(S, a.id, { mode: mode });
+      if (!res.ok) { removeLayer(h); return msg('炼丹失败', res.msg || '炼制失败，未消耗天数与灵材'); }
+      removeLayer(h); save(); refreshHall(); winLiandf(res);
+    });
+    h.on('btn_exit', function () { removeLayer(h); });
+    return h;
+  }
+
+  // 炼丹结果 WLiandf
+  function winLiandf(res) {
+    var h = addLayer('WLiandf');
+    h.hide('node_reward'); h.hide('btn_confirm'); h.hide('node_clone_rh');
+    var pools = ['在丹炉前坐下|用意念操控灵材放入丹炉|控制地火提炼精华|飘起浓郁的药香之气', '仔细甄别灵材属性|按照特定的顺序将灵材放入丹炉|开始以奇怪的姿势炼丹|丹炉猛然震动了一下'];
+    var lines = pools[Math.floor(Math.random() * 2)].split('|');
+    var kids = layoutKids(h);
+    kids.forEach(function (k, i) { var el = k.querySelector('[data-name="New Label"]'); if (el) { widen(el, 560); if (lines[i] !== undefined) setRich(el, lines[i]); } });
+    stepDriver(h, 4, function () {
+      h.show('node_reward'); h.show('btn_confirm'); h.hide('btn_next');
+      var clones = Array.prototype.slice.call(h.find('node_reward/lay_clone').children).filter(function (c) { return c.classList && c.classList.contains('og-node'); });
+      clones.forEach(function (el, i) {
+        var o = res.out[i]; if (!o) { el.style.display = 'none'; return; }
+        el.style.display = '';
+        var ln = el.querySelector('[data-name="label_name"]'); if (ln) setRich(ln, itemStr(o.name, o.grade));
+        var lnum = el.querySelector('[data-name="label_num"]'); if (lnum) setLabel(lnum, o.num + '枚');
+      });
+      relayout(h);
+    });
+    h.on('btn_confirm', function () { removeLayer(h); });
+    return h;
+  }
+
+  // 炼器选择 WDuanzaofan1
+  function winDuanzaofan1(a) {
+    var h = addLayer('WDuanzaofan1');
+    var dzType = 1;
+    var tplRow = h.find('node_zc_clone').cloneNode(true); h.hide('node_zc_clone');
+    h.find('node_top/node_slc').style.display = 'none';
+    var scr = h.find('node_scr');
+    var host = document.createElement('div');
+    host.style.cssText = 'position:absolute;left:0;right:0;top:186px;bottom:0;overflow-y:auto;overflow-x:hidden;pointer-events:auto;';
+    scr.appendChild(host);
+    var slcItems = h.find('node_top/node_slc').querySelectorAll('[data-name="label"]');
+    // 只取每项的按钮容器（data-path 含 item_clone 的节点）
+    var tierBtns = Array.prototype.slice.call(h.find('node_top/node_slc').querySelectorAll('.og-node')).filter(function (el) { return /item_clone$/.test(el.dataset.name || ''); });
+    var tierLabels = ['黄级灵器', '玄级灵器', '地级灵器', '天级灵器', '帝级灵器'];
+    function rowsData() {
+      var out = [];
+      Object.keys(S.zc).forEach(function (id) { if (D.zhuc[id].kind === dzType) out.push({ kind: 'zc', id: Number(id), name: D.zhuc[id].name, grade: D.zhuc[id].grade, num: S.zc[id].num }); });
+      Object.keys(S.lh).forEach(function (id) { if (D.shouhe[id].kind === dzType) out.push({ kind: 'lh', id: Number(id), name: D.shouhe[id].name, grade: D.shouhe[id].grade, num: S.lh[id].num }); });
+      return out;
+    }
+    function render() {
+      h.setText('node_top/btn_slc/New Label', (['黄', '玄', '地', '天', '帝'][dzType - 1]) + '级灵器');
+      host.innerHTML = '';
+      var rows = rowsData();
+      rows.forEach(function (r) {
+        var el = tplRow.cloneNode(true); el.style.display = '';
+        el.style.cssText += ';position:relative;left:0;bottom:auto;top:0;width:660px;height:64px;margin:4px auto;';
+        setRich(el.querySelector('[data-name="label_name"]'), itemStr(r.name, r.grade));
+        setLabel(el.querySelector('[data-name="label_total"]'), r.num);
+        setLabel(el.querySelector('[data-name="label_cur"]'), r.num);
+        ['btn_add', 'btn_red', 'btn_edit'].forEach(function (k) { var e = el.querySelector('[data-name="' + k + '"]'); if (e) e.style.display = 'none'; });
+        host.appendChild(el);
+      });
+      host.style.display = rows.length ? '' : 'none';
+      h.show('node_scr/lay_zero', rows.length === 0);
+      var btn = h.find('btn_confirm'), btn2 = h.find('btn_confirm2');
+      btn.style.opacity = rows.length ? 1 : 0.5; btn2.style.opacity = rows.length ? 1 : 0.5;
+      relayout(h);
+    }
+    tierBtns.forEach(function (el, i) {
+      el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer';
+      el.addEventListener('click', function () { dzType = i + 1; h.hide('node_top/node_slc'); render(); });
+    });
+    h.on('node_top/btn_slc', function () { var s = h.find('node_top/node_slc'); s.style.display = (s.style.display === 'none') ? '' : 'none'; });
+    function go(useLh) {
+      if (!rowsData().length) return msg('提示', '没有可用材料');
+      var res = E.startAction(S, a.id, { dzType: dzType, useLh: useLh });
+      if (!res.ok) return msg('铸造失败', res.msg || '铸造失败，未消耗材料');
+      removeLayer(h); save(); refreshHall(); winDuanzaofan(res);
+    }
+    h.on('btn_confirm', function () { go(false); });
+    h.on('btn_confirm2', function () { go(true); });
+    h.on('btn_exit', function () { removeLayer(h); });
+    render();
+    return h;
+  }
+
+  // 炼器结果 WDuanzaofan
+  function winDuanzaofan(res) {
+    var h = addLayer('WDuanzaofan');
+    h.hide('node_reward'); h.hide('btn_confirm'); h.hide('node_clone_rh');
+    var lines = ['仔细清扫铸造台，不留杂质', '抡起铸造锤猛砸', '控制力道的同时找准铸造节奏', '淬炼灵器'];
+    var kids = layoutKids(h);
+    kids.forEach(function (k, i) { var el = k.querySelector('[data-name="New Label"]'); if (el) { widen(el, 560); if (lines[i] !== undefined) setRich(el, lines[i]); } });
+    stepDriver(h, 4, function () {
+      h.show('node_reward'); h.show('btn_confirm'); h.hide('btn_next');
+      var clones = Array.prototype.slice.call(h.find('node_reward/lay_clone').children).filter(function (c) { return c.classList && c.classList.contains('og-node'); });
+      clones.forEach(function (el, i) {
+        var o = res.out[i]; if (!o) { el.style.display = 'none'; return; }
+        el.style.display = '';
+        var ln = el.querySelector('[data-name="label_name"]'); if (ln) setRich(ln, itemStr(o.name, o.grade || 1));
+      });
+      relayout(h);
+    });
+    h.on('btn_confirm', function () { removeLayer(h); });
+    return h;
+  }
+
+  // 宗门任务选择 WZongmenrenwu1
+  function startRenwu(a) {
+    var res = E.startAction(S, a.id); if (!res.ok) return msg('提示', res.msg);
+    var h = addLayer('WZongmenrenwu1');
+    var clones = Array.prototype.filter.call(h.find('node_rw/node_layout').children, function (c) { return c.classList && c.classList.contains('og-node'); });
+    var sel = [], offer = res.offer;
+    h.hide('node_rw/node_no');
+    clones.forEach(function (el, i) {
+      var o = offer[i];
+      if (!o) { el.style.display = 'none'; return; }
+      el.style.display = ''; el.dataset.mid = o.id;
+      setLabel(qp(el, 'label_day'), '耗时' + o.days + '天');
+      setRich(qp(el, 'label_rw'), itemStr(o.content, o.grade));
+      setLabel(qp(el, 'label_ls'), showVal(o.award1[1]));
+      setLabel(qp(el, 'label_gx'), o.award1[5] + '点贡献');
+      el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer';
+      el.addEventListener('click', function () { toggle(o.id); });
+    });
+    function usedDays() { return sel.reduce(function (sum, id) { var o = offer.filter(function (x) { return x.id === id; })[0]; return sum + (o ? o.days : 0); }, 0); }
+    function refresh() {
+      clones.forEach(function (el) { if (!el.dataset.mid) return; el.style.filter = sel.indexOf(Number(el.dataset.mid)) >= 0 ? 'drop-shadow(0 0 8px #ffd27a)' : ''; });
+      var btn = h.find('btn_confirm'); btn.style.opacity = sel.length ? 1 : 0.5;
+      relayout(h);
+    }
+    function toggle(id) {
+      var o = offer.filter(function (x) { return x.id === id; })[0]; var i = sel.indexOf(id);
+      if (i >= 0) sel.splice(i, 1);
+      else { if (usedDays() + o.days > S.actInfo.totalDays) return msg('提示', '本月剩余行动天数不足'); sel.push(id); }
+      refresh();
+    }
+    refresh();
+    h.on('btn_confirm', function () {
+      if (!sel.length) return msg('提示', '请至少选择一项任务');
+      var r = E.renwuResolve(S, sel.slice()); if (!r.ok) return msg('提示', r.msg);
+      removeLayer(h); save(); refreshHall(); winRenwuResult(r);
+    });
+    h.on('btn_exit', function () { removeLayer(h); });
+    return h;
+  }
+
+  // 宗门任务结果 WZongmenrenwu
+  function winRenwuResult(r) {
+    var h = addLayer('WZongmenrenwu');
+    h.hide('node_reward'); h.hide('btn_exit'); h.hide('btn_next');
+    var clones = Array.prototype.filter.call(h.find('node_layout').children, function (c) { return c.classList && c.classList.contains('og-node'); });
+    var total = Math.min(r.details.length, clones.length);
+    clones.forEach(function (el, i) {
+      el.style.display = 'none';
+      var d = r.details[i]; if (!d) return;
+      setLabel(qp(el, 'label_suc'), d.success ? '任务完成' : '任务失败');
+      setRich(qp(el, 'lay_rw/label_rw'), itemStr(d.content, 2));
+      var yy = qp(el, 'lay_rw/label_yy');
+      if (yy) { if (d.success) yy.style.display = 'none'; else { yy.style.display = ''; setRich(yy, '失败原因: 任务失利，未获得奖励'); } }
+    });
+    var idx = 0, btnNext = h.find('btn_next');
+    function next() {
+      if (idx < total) { clones[idx].style.display = ''; idx++; relayout(h); return; }
+      btnNext.style.display = 'none'; h.show('node_reward'); h.show('btn_exit');
+      setLabel(h.find('node_reward/node_ls/lay_rwd/label_num'), showVal(r.ls));
+      setLabel(h.find('node_reward/node_gx/lay_rwd/label_num'), showVal(r.gx));
+      relayout(h);
+    }
+    btnNext.style.display = ''; btnNext.style.pointerEvents = 'auto'; btnNext.style.cursor = 'pointer';
+    h.on('btn_next', next, false); next();
+    h.on('btn_exit', function () { removeLayer(h); });
+    return h;
+  }
+
+  // 破境丹选择枚数 WXinxi2
+  function winXinxi2(onDone) {
+    var info = E.breakInfo(S);
+    var maxCount = info.pillMax || 0;
+    if (!(maxCount >= 1)) { if (onDone) onDone(); return msg('提示', '没有可服用的破境丹，或当前突破成功率已满'); }
+    var h = addLayer('WXinxi2');
+    setLabel(h.find('label_cur'), '当前境界每枚破境丹 成功率+' + (info.rateDany / 100) + '%');
+    setLabel(h.find('label_min'), '1枚'); setLabel(h.find('label_max'), maxCount + '枚');
+    var slider = h.find('slider') || h.find('New Slider');
+    var input = document.createElement('input'); input.type = 'range'; input.min = 1; input.max = maxCount; input.value = 1; input.step = 1;
+    input.style.cssText = 'position:absolute;left:0;top:-10px;width:100%;height:44px;margin:0;accent-color:#d8b36a;cursor:pointer;z-index:2;';
+    slider.appendChild(input);
+    function upd() {
+      var n = parseInt(input.value, 10) || 1;
+      setLabel(h.find('label_count'), '已选择' + n + '枚破境丹');
+      setLabel(h.find('label_res'), '成功率+' + (n * info.rateDany / 100) + '%');
+    }
+    input.addEventListener('input', upd); upd();
+    h.on('btn_confirm', function () {
+      var n = parseInt(input.value, 10) || 1;
+      var r = E.usePojing(S, n); removeLayer(h); if (onDone) onDone();
+      msg('破境丹', r.ok ? r.msg : (r.msg || '无法服用'));
+    });
+    h.on('btn_over', function () { removeLayer(h); });
+    return h;
+  }
+
+  // 融合结果 WGongfa2 / WLingshou2 / WLingqi2
+  function winFuseResult(form, r) {
+    var layerName = ['', 'WGongfa2', 'WLingshou2', 'WLingqi2'][form];
+    var h = addLayer(layerName);
+    var o = r.table[r.newId];
+    var up = form === 1 ? D.gongUp[r.newId] : form === 2 ? D.shouUp[r.newId] : D.lingqUp[r.newId];
+    setRich(h.find('node_gf/label_name'), itemStr(o.name, o.grade));
+    if (up && up[0]) setLabel(h.find('node_gf/lay_power/label_power'), '+' + showVal(up[0].power));
+    setLabel(h.find('node_gf/label_pin'), kindText(r.target.kind, r.target.pin));
+    restoreAuthored(h.find('node_gf/lay_power')); // 战力图标+数值保持在右侧底框内
+    h.on('btn_exit', function () { removeLayer(h); });
+    return h;
+  }
+
   /* ---------------- 窗口注册表 ---------------- */
   var WINS = { WXinxi: winXinxi, WGongfa: winGongfa, WLingshou: function () { winBagList('ls'); }, WLingqi: function () { winBagList('lq'); }, WDanyao: winDanyao, WChuwj: winChuwj, WZongmen: winZongmen, WHurt: winHurt };
 
@@ -1153,7 +1479,34 @@
     try { S = loadSave(); } catch (e) { S = null; }
     if (S) { enterHall(); } else { showLinggen(); }
   }
-  window.__og = { state: function () { return S; }, layers: function () { return L; }, msg: msg, refresh: function () { refreshHall(); } };
+  window.__og = {
+    state: function () { return S; }, layers: function () { return L; }, msg: msg, refresh: function () { refreshHall(); },
+    // 审计/调试专用：用引擎在状态副本上生成真实结果后直接打开各行动窗口（不改变真实存档）
+    auditOpen: function (kind) {
+      var a = function (id) { return D.actions.filter(function (x) { return x.id === id; })[0]; };
+      var T = function () { var c = JSON.parse(JSON.stringify(S)); c.actInfo.actList = D.actions.map(function (x) { return x.id; }); c.actInfo.totalDays = 30; c.actInfo.pending = null; c.actInfo.curAction = null; return c; };
+      var t, r, i;
+      if (kind === 'WCangjg') return winCangjg(E.startAction(T(), 901));
+      if (kind === 'WLiangf') return winLiangf(E.startAction(T(), 902, { days: 10 }));
+      if (kind === 'WLocal') {
+        var enc = null;
+        for (i = 0; i < 400 && !enc; i++) { t = T(); r = E.startAction(t, 904, { days: 10 }); if (r.ok && r.found) enc = r; }
+        if (!enc) { t = T(); r = E.startAction(t, 904, { days: 10 }); enc = r; }
+        // 置入真实待处理态：直接调用 engine 的对话接口需要 pending，这里用本地副本模拟（窗口按钮在审计里只检查界面）
+        return winLocal(enc, 10);
+      }
+      if (kind === 'WCaiyao') return winCaiyao(E.startAction(T(), 919, { days: 10 }));
+      if (kind === 'WLiandf1') { S.actInfo.actList = [920]; S.actInfo.totalDays = 30; return winLiandf1(a(920)); }
+      if (kind === 'WLiandf') return winLiandf(E.startAction(T(), 920, { mode: 1 }));
+      if (kind === 'WDuanzaofan1') { S.actInfo.actList = [921]; S.actInfo.totalDays = 30; return winDuanzaofan1(a(921)); }
+      if (kind === 'WDuanzaofan') return winDuanzaofan(E.startAction(T(), 921, { dzType: 1, useLh: false }));
+      if (kind === 'WZongmenrenwu1') return startRenwu(a(923));
+      if (kind === 'WZongmenrenwu') { t = T(); r = E.startAction(t, 923); var rr = E.renwuResolve(t, r.offer.map(function (o) { return o.id; }).slice(0, 2)); return winRenwuResult(rr); }
+      if (kind === 'WXinxi2') { return winXinxi2(); }
+      if (kind === 'winFuse1') { t = T(); r = E.fuse(t, 1, [t.gf.list[0].sid, t.gf.list[1].sid]); return winFuseResult(1, r); }
+      return null;
+    }
+  };
   var rst = document.getElementById('btn-reset');
   if (rst) rst.onclick = function () { if (confirm('确定清空存档并返回择灵根？')) { try { localStorage.removeItem(KEY); } catch (e) { } location.reload(); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

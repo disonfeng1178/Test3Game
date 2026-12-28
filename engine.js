@@ -335,6 +335,10 @@
     var pend = S.actInfo.pending; if (!pend) return { ok: false, msg: '没有待处理的探索' };
     var enc = pend.enc, a = D.actions.filter(function (x) { return x.id === pend.actionId; })[0] || { id: pend.actionId };
     var res = { ok: true, kind: 'explore-result', choice: choice, days: enc.days, shouId: enc.shouId, shou: enc.shou };
+    if (choice === 'skip') {
+      // 无视：不捕捉也不击杀，直接结束行动
+      S.actInfo.curAction = a; endAct(S, enc.days); recalc(S); return res;
+    }
     if (choice === 'catch') {
       var okc = Math.random() < enc.catchRate / 10000 + luckyRate(S, 1);
       res.success = okc;
@@ -364,10 +368,12 @@
     var r = U.rnd(1, 10000);
     var row = D.caiy.filter(function (c) { return st >= c.state1 && st <= c.state2 && r >= c.rate1 && r <= c.rate2; })[0];
     if (!row) return { ok: false, msg: '采药表数据缺失' };
-    var c = U.rnd(1, 4), gains = [], texts = [];
-    var des = U.pick(row.des);
+    var c = U.rnd(1, 4), gains = [];
+    var pDays = [];
+    for (var k = 0; k < c; k++) pDays.push(U.rnd(1, days));
+    pDays.sort(function (a, b) { return a - b; });
     for (var i = 0; i < c; i++) {
-      var d = U.rnd(1, days);
+      var d = pDays[i];
       var n = U.rnd(1, 10000);
       var cd = (D.caiyDays[days] || []).filter(function (x) { return n >= x[1] && n <= x[2]; })[0];
       var num = cd ? cd[0] : 1;
@@ -375,16 +381,20 @@
       if (row.award.length > 2) lcId = U.pick(D.lingcPool[row.award[1] + '_' + row.award[2]]);
       else lcId = row.award[1];
       addCl(S, 'lc', lcId, num);
-      gains.push({ id: lcId, num: num, day: d });
+      var lc = D.lingc[lcId];
+      var desLine = row.des[i] || row.des[0];
+      var kindStr = (['黄', '玄', '地', '天', '帝'][lc.kind - 1] || lc.kind) + '级' + (['下品', '中品', '上品', '极品', '变异'][lc.pin - 1] || '');
+      var itemStr = '<color=' + ['#000000', '#303030', '#36A800', '#2651AC', '#AC108D', '#DF8703', '#BE423D'][lc.grade] + '>' + lc.name + '</color>*' + num;
+      gains.push({ id: lcId, num: num, day: d, kindStr: kindStr, line: '第' + d + '天 ' + desLine.replace('[x%]', kindStr).replace('y%', itemStr) });
     }
     // 合并同名显示
     var merged = {};
     gains.forEach(function (g) { merged[g.id] = (merged[g.id] || 0) + g.num; });
     var list = Object.keys(merged).map(function (id) { return { id: Number(id), name: D.lingc[id].name, num: merged[id], type: D.lingc[id].type }; });
-    var text = des.replace('[x%]', '【' + list[0].name + '】').replace('y%', list[0].num + '');
+    var text = gains[0].line;
     pushDialog(S, { key: 12, days: days, val: list });
     endAct(S, days);
-    return { ok: true, kind: 'caiyao', days: days, text: text, list: list };
+    return { ok: true, kind: 'caiyao', days: days, events: gains.map(function (g) { return g.line; }), text: text, list: list };
   }
 
   /* ---------------- 5 炼丹 ---------------- */
@@ -401,7 +411,9 @@
   function getLcNeed(S, e) { // e: 1 random, 2 first(low), 3 last(high)
     var a = lcBagSorted(S);
     if (!a.length) return null;
-    var t = Math.min(100, a.length);
+    // 原版 g_data.lc.count 是灵草总份数（Σ num），最多取 100 份进入丹炉
+    var totalCopies = 0; for (var ci = 0; ci < a.length; ci++) totalCopies += S.lc[a[ci]].num;
+    var t = Math.min(100, totalCopies);
     var d = { list: [], mark: 0, typeOrder: [1, 2, 3, 4, 5].map(function (ty) { return { type: ty, mark: 0 }; }) };
     for (var i = 0; i < t && a.length > 0;) {
       var n = 0;
@@ -535,7 +547,7 @@
     var res = forgingCalc(S, dzType, !!opts.useLh);
     if (!res.out.length) return { ok: false, kind: 'duanzao', msg: res.sel.length ? '锻造失败：铸材分数不足，未消耗任何材料' : '没有可用于炼器的铸材/兽核' };
     var added = [];
-    res.out.forEach(function (o) { for (var i = 0; i < o.num; i++) addLq(S, o.id); added.push({ id: o.id, num: o.num, name: o.name, kind: o.kind, pin: o.pin, type: o.type }); });
+    res.out.forEach(function (o) { for (var i = 0; i < o.num; i++) addLq(S, o.id); added.push({ id: o.id, num: o.num, name: o.name, kind: o.kind, pin: o.pin, type: o.type, grade: o.grade }); });
     var zcUsed = [], lhUsed = [];
     res.sel.forEach(function (s) { (s.type === 4 ? lhUsed : zcUsed).push({ id: s.id, num: s.num }); });
     redCl(S, 'zc', zcUsed); redCl(S, 'lh', lhUsed);

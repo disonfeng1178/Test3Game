@@ -103,3 +103,18 @@ node tools/prefab_list.mjs WGongfa                        # 只列带文字/按�
 - 描述富文本（`node_wsy/label_desc` 等，多行）用 `richTop()` 把视觉层改为从盒顶向下排（只去掉 `translateY(-50%)`，保留 `translateX(-50%)` 居中）。
 - 审计脚本升级：计算每个文本的"裁剪祖先"（overflow auto/scroll/hidden，排除 stage 自己），完全被裁剪的行不计、部分可见的行按可见区域判断 STAGE 越界；滚动容器里的卡片列表因此不会被误报，但真的露出舞台的仍会报。
 - 当前审计覆盖 37 个状态（新增：种子物品后的 hall、灵兽三页签、灵器三页签、丹药、储物戒七页签、宗门、受伤状态 hall、WHurt），基线 0 违规。
+
+
+## 7. 第三轮：行动专属窗口、破境丹选枚数、融合结果
+
+- **事件步进窗口模式**（`WCangjg/WLiangf/WLocal/WCaiyao/WLiandf/WDuanzaofan/WZongmenrenwu`）：原版靠 `btn_next`（1000×2000 的透明按钮盖住全屏）逐行显示 `node_layout` 下的 `node_event_clone`，显示完才激活 `node_reward` 与确认按钮。`stepDriver(h, count, onFinish)` 统一实现：先全部隐藏（并通过 `relayout(h)` 让 `cc.Layout` 重排），第一次 `next()` 显示第 1 行，之后每次 `btn_next` 前进一行，`count` 行后调用 `onFinish`（显示奖励区/按钮）。`node_layout` 的子节点不设 `data-manual`，显示时 `applyLayouts` 会把可见行重新上下排布。
+- **事件行加宽**：`WCangjg/WLocal/WLiandf/WDuanzaofan` 的事件 Label 在 prefab 里占位盒很窄（168~196px，编辑器自动扩节点），现在用 `widen(el, 560)`（`left:50%; margin-left:-280px`）加宽后再参与 `fitShrink`，避免被过度缩字。
+- **WLocal 选项面板**：`node_res/node_find`（发现灵兽：`[名字]`带色、等级品阶、1 级战力、`label_jsrate/label_bzrate = '成功率' + Math.floor(rate)/100 + '%'`）三按钮：`btn_ws` 无视（`E.exploreResolve(S,'skip')` 仅 `endAct`）、`btn_js` 击杀 → `node_js`、`btn_bz` 捕捉 → `node_bz`；`node_notfind`（没有任何发现）。每个结果面板自己的 `btn_confirm` 关闭窗口。`exploreResolve` 在引擎里新增 `'skip'` 分支。
+- **采药事件行**：引擎 `doCaiyao` 现在逐次返回 `events: ['第N天 ' + des(含 [x%]→等级品阶、y%→带色灵草名*数量), ...]`（保持 `list/text` 兼容）；原版按天排序的随机天数也在引擎里实现。
+- **炼丹选择 `WLiandf1`**：三选一（随机 / 优先高级 / 优先低级 → 引擎 mode 0 / 2 / 1）；门槛"灵材总份数 ≥ 20"（`Σ num`，原版 `g_data.lc.count` 是份数）。**引擎修正**：`getLcNeed` 原先误把 `t` 取成灵草"种类数"，实为总份数 `min(100, Σ num)`（这也是为什么只带 2 种灵草时曾炼不出丹）。
+- **炼器选择 `WDuanzaofan1`**：`btn_slc` 展开 `node_top/node_slc` 的 5 个 `item_clone` 选项切换 1~5 级；材料行克隆 `node_zc_clone`（自建滚动容器挂在 `node_scr` 内，隐藏加减按钮，显示拥有数）；`btn_confirm` → 只用铸材，`btn_confirm2` → 连同兽核（`useLh`）；无材料时 `lay_zero` 可见。
+- **宗门任务**：`WZongmenrenwu1` 三个 `node_event_clone` 复用，点击切换选中（`drop-shadow` 高亮），超天数提示；确认后 `renwuResolve` 得逐项结果交给 `WZongmenrenwu`：`btn_next` 逐条显示完成/失败与内容（失败显示 `label_yy`），最后显示灵石/贡献总计与 `btn_exit`。
+- **`WXinxi2`**：`slider` 节点内注入 `<input type=range>`；`maxCount` 用引擎 `breakInfo().pillMax`；确定走 `E.usePojing(S,n)` 并回调重绘 `WXinxi1`。
+- **融合结果**：`winFuseResult(form, r)` 打开 `WGongfa2/WLingshou2/WLingqi2`；`lay_power` 是原版横向 Layout（容器高 0，运行时会把战力挪到框外），这里用 `restoreAuthored()` 还原 prefab 编辑态坐标并停用该节点布局器，使"战力 +N"落在右侧底框内；`label_power` 是 Label 用 `setLabel` 赋值。
+- **修复**：`OrigUI.render` 的 `handle.show(p, on)` 单参数调用原先会被当成隐藏（`on` undefined），现默认显示（仅 `on === false` 时隐藏）。
+- **审计扩展**：`og_audit.mjs` 增至 61 个画面状态（新增 29 个：WLocal 事件/发现/结果面板、WCaiyao、WLiandf1、WLiandf 事件/奖励、WDuanzaofan1/下拉/结果/奖励、WZongmenrenwu1/结果/奖励、WXinxi2/最大档/结果、WGongfa2/WLingshou2/WLingqi2 融合结果），并加入 `window.__og.auditOpen(kind)` 审计钩子（用引擎在存档副本上生成真实结果后直接开窗，不污染真实存档）。基线：61 状态 0 违规 0 JS 异常。

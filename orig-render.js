@@ -298,7 +298,7 @@
         if (root.OrigUI && root.OrigUI.onTextChange) root.OrigUI.onTextChange();
         return true;
       },
-      show: function (p, on) { var el = find(p); if (el) el.style.display = on ? '' : 'none'; return el; },
+      show: function (p, on) { var el = find(p); if (el) el.style.display = (on === false) ? 'none' : ''; return el; },
       hide: function (p) { return handle.show(p, false); },
       clone: function (p) { var el = find(p); return el ? el.cloneNode(true) : null; },
       destroy: function () { if (outer.parentNode) outer.parentNode.removeChild(outer); }

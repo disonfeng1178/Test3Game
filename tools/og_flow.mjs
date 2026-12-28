@@ -59,19 +59,23 @@ try {
   console.log('usedays:', await ev(`(function(){ var h=window.__og.layers().slice(-1)[0]; var ud=h.find('node_use_days'); return ud.style.display + ' | ' + (ud.querySelector('[data-name="label_cur"]')||{}).innerText; })()`));
   // 设 10 天
   await ev(`(function(){ var h=window.__og.layers().slice(-1)[0]; var inp=h.find('node_use_days').querySelector('input[type=range]'); inp.value=10; inp.dispatchEvent(new Event('input',{bubbles:true})); return inp.value; })()`);
-  await click('node_use_days/btn_confirm'); await sleep(300); await shot('05-liangf-result');
+  await click('node_use_days/btn_confirm'); await sleep(320); await shot('05-liangf-win');
+  console.log('liangf window:', await ev(`(function(){ var h=window.__og.layers().slice(-1)[0]; return h.name + ' | ' + h.root.innerText.replace(/\\s+/g,' ').slice(0,120); })()`));
+  for (let i = 0; i < 4; i++) { await click('btn_next'); await sleep(70); }
+  await shot('05b-liangf-reward');
+  console.log('liangf reward:', await ev(`(function(){ var h=window.__og.layers().slice(-1)[0]; return h.root.innerText.replace(/\\s+/g,' ').slice(-60); })()`));
+  await click('lay_btn/btn_confirm'); await sleep(220);
   console.log('after liangf:', await ev(`(function(){ var S=window.__og.state(); return JSON.stringify({days:S.actInfo.totalDays, xw:S.base.xiuwei, layers: window.__og.layers().map(function(h){return h.name;})}); })()`));
-  console.log('modal text:', await ev(`(function(){var h=window.__og.layers().slice(-1)[0]; return h.root.innerText.replace(/\\s+/g,' ').slice(0,200);})()`));
-  // 关闭结果弹窗
-  await click('btn_exit'); await sleep(200);
   await shot('06-hall-after');
 
-  // 藏经阁：固定 5 天确认框 → 获得功法
+  // 藏经阁：固定 5 天确认框 → 原版 WCangjg 窗口（4 行事件 → 奖励 → 确定）
   console.log('click 藏经阁:', await clickCard('藏经阁'));
   await sleep(200); await shot('07-usedays2');
-  await click('node_use_days2/btn_confirm'); await sleep(300); await shot('08-cangjg-result');
-  console.log('cangjg popup:', await ev(`(function(){var h=window.__og.layers().slice(-1)[0]; return h.root.innerText.replace(/\s+/g,' ').slice(0,160);})()`));
-  await click('btn_exit'); await sleep(150);
+  await click('node_use_days2/btn_confirm'); await sleep(320); await shot('08-cangjg-win');
+  for (let i = 0; i < 4; i++) { await click('btn_next'); await sleep(70); }
+  await shot('08b-cangjg-reward');
+  console.log('cangjg window:', await ev(`(function(){var h=window.__og.layers().slice(-1)[0]; return h.name + ' | ' + h.root.innerText.replace(/\\s+/g,' ').slice(0,140);})()`));
+  await click('btn_confirm'); await sleep(200);
 
   // 储物戒 → 功法（WGongfa）：未修炼列表 → 修炼
   await click('node_down/lay_btn/btn_xx', 0); await sleep(250); await shot('09-xinxi');
