@@ -449,4 +449,59 @@ console.log(`24个月模拟: 境界=${D.states[S5.base.state - 1].name} 战力=$
   console.log('仙道大会 OK：首场对手', xd.role.length, '；胜场奖励', gi.award.name, 'x' + gi.award.count, '；3 胜奖励', g3.award.name, 'x' + g3.award.count);
 }
 
+// ===== 拜访：进入确认 / 选人 / 六种行为 / 刷新次数 / 退出保留行动 =====
+{
+  const SB = E.newState(); E.confirmCandidate(SB, E.rollCandidates(SB)[0], { linggen: 1101, modOn: false });
+  SB.actInfo.totalDays = 30; SB.actInfo.actList = [934]; SB.actInfo.curAction = null;
+  const a = E.initNewRole(SB, 1, 1, SB.zm.zmid), b = E.initNewRole(SB, 1, 2, SB.zm.zmid), c = E.initNewRole(SB, 1, 1), d2 = E.initNewRole(SB, 1, 1);
+  SB.role.obj[d2].die = 1;
+  const st0 = E.bfStart(SB, 934);
+  assert.ok(st0.ok && st0.needInit === true, '拜访首次进入需要确认');
+  const cf = E.bfConfirm(SB);
+  assert.ok(cf.ok && SB.actInfo.totalDays === 27 && SB.bfInfo.state === 1 && SB.bfInfo.count === 1 && SB.bfInfo.role === 0, '确认后扣 3 天、次数 1、未选人');
+  const list = E.bfList(SB);
+  assert.ok(list.same.includes(a) && list.same.includes(b) && list.other.includes(c) && !list.other.includes(d2), '选人列表：本宗/外宗、过滤陨落');
+  assert.ok(E.bfSetRole(SB, a).ok && SB.bfInfo.role === a, '选择拜访对象');
+  assert.equal(E.bfStart(SB, 934).needInit, false, '已确认后再次进入直接进拜访面板');
+  const r0 = E.bfDo(SB, 'wh');
+  assert.ok(r0.ok && r0.title === '问候' && r0.text.indexOf('交情+10') >= 0 && SB.role.obj[a].jq === 10 && SB.bfInfo.count === 0, '问候：交情+10、次数-1');
+  assert.equal(E.bfDo(SB, 'wh').ok, false, '次数用完后不可再行动');
+  const y = SB.role.obj[a];
+  y.jq = 120; SB.bfInfo.count = 5; SB.base.xianyu = 12;
+  const rf = E.bfRefresh(SB);
+  assert.ok(rf.ok && rf.count === 6 && SB.base.xianyu === 7, '5 仙玉 +1 次');
+  SB.base.xianyu = 2; assert.equal(E.bfRefresh(SB).ok, false, '仙玉不足不能加次数');
+  y.power = 1; const pw0 = SB.base.power;
+  const qc = withRandom(0.5, () => E.bfDo(SB, 'qc'));
+  assert.ok(qc.ok && qc.win === true && y.jq === 140 && y.power > 1 && SB.base.power === pw0 + qc.deltaPower, '切磋：胜、双方战力+随机、交情+20');
+  y.jq = 480; assert.equal(E.bfDo(SB, 'jb').ok, false, '结拜需交情>=500');
+  y.jq = 500; const jb = E.bfDo(SB, 'jb');
+  assert.ok(jb.ok && y.jb === 1 && y.jq === 550, '结拜：交情+50、标记 jb');
+  assert.equal(E.bfDo(SB, 'tx').ok, false, '结拜后不可挑衅');
+  const y2 = SB.role.obj[b]; SB.bfInfo.role = b; SB.bfInfo.count = 5;
+  const tx = E.bfDo(SB, 'tx'); assert.ok(tx.ok && y2.jq === -10, '挑衅：交情-10');
+  assert.equal(E.bfDo(SB, 'txi').ok, false, '偷袭需交情<=-100');
+  y2.jq = -100; y2.power = 1000; SB.base.power = 10000;
+  assert.equal(E.bfTxiChance(SB).p, 100, '偷袭成功率 100%');
+  const txi = withRandom(0.1, () => E.bfDo(SB, 'txi'));
+  assert.ok(txi.ok && txi.win === true && y2.jq === -120 && y2.power < 1000 && SB.bfInfo.count === 3, '偷袭成功：对方战力降低、交情-20');
+  y2.jq = -100; y2.power = 999999999;
+  const txiF = withRandom(0.99, () => E.bfDo(SB, 'txi'));
+  assert.ok(txiF.ok && txiF.win === false && SB.hurtInfo.state >= 1 && SB.hurtInfo.day >= 1, '偷袭失败：自身受伤');
+  SB.hurtInfo.state = 0; SB.hurtInfo.day = 0;
+  const y3 = SB.role.obj[c]; SB.bfInfo.role = c; SB.bfInfo.count = 3; y3.jq = -500; y3.power = 1; SB.base.power = 10;
+  const js = withRandom(0.1, () => E.bfDo(SB, 'js'));
+  assert.ok(js.ok && js.win === true && y3.die === 1, '击杀成功：对方陨落');
+  const y4 = SB.role.obj[b]; y4.jb = 0; y4.die = 0; y4.jq = -500; SB.bfInfo.role = b;
+  assert.equal(E.bfDo(SB, 'js').ok, false, '不可击杀本门修士');
+  SB.bfInfo.count = 1; const cl = E.bfClose(SB);
+  assert.ok(cl.ok && !cl.removed && SB.actInfo.actList.includes(934), '有剩余次数时关闭：行动保留');
+  SB.actInfo.actList = [934]; SB.actInfo.curAction = null; SB.bfInfo.count = 0;
+  const cl2 = E.bfClose(SB);
+  assert.ok(cl2.removed && !SB.actInfo.actList.includes(934), '次数为 0 关闭：行动移除');
+  SB.bfInfo = { role: a, state: 1, count: 2 }; E.rollActions(SB);
+  assert.ok(SB.bfInfo.state === 0 && SB.bfInfo.count === 0 && SB.bfInfo.role === 0, '新月份重置拜访状态');
+  console.log('拜访 OK：问候/切磋/结拜/挑衅/偷袭/击杀 六种行为与行动保留规则通过');
+}
+
 console.log('\n全部引擎自检通过 ✔');

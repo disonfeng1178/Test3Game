@@ -324,6 +324,25 @@ try {
   await openAudit('Xddh3'); await audit('58-xddh3'); await shot('58-xddh3');
   await click('btn_confirm'); await sleep(160);
 
+  // ===== 拜访：进入确认 / 拜访对象空态 / 选人窗口 / 拜访面板 / 问候·切磋·挑衅 / 偷袭与击杀确认 =====
+  await openAudit('Baifang6'); await audit('59-baifang6'); await shot('59-baifang6');
+  await click('btn_confirm'); await sleep(240); await audit('60-baifang1-empty'); await shot('60-baifang1-empty');
+  await ev(`(function(){ window.__og.state().bfInfo.count = 3; return 1; })()`); // 审计：给足行动次数，走完 问候/切磋/挑衅 三个分支
+  await click('node_info1/btn_add'); await sleep(240); await audit('60b-baifang-pick'); await shot('60b-baifang-pick');
+  const bfPick = await ev(`(function(){ var h=window.__og.layers().slice(-1)[0]; var els=h.root.querySelectorAll('[data-path$="/btn_0"]'); for (var i=0;i<els.length;i++){ var e=els[i]; if (e.style.display!=='none' && e.offsetParent!==null){ e.click(); return 'ok'; } } return 'none'; })()`);
+  if (bfPick !== 'ok') console.log('WARN: 拜访选人无可用拜访按钮:', bfPick);
+  await sleep(260); await audit('61-baifang1-target'); await shot('61-baifang1-target');
+  await click('btn_wh'); await sleep(240); await audit('62-baifang-result'); await shot('62-baifang-result');
+  await click('btn_over'); await sleep(150);
+  await click('btn_qc'); await sleep(200); await audit('63-baifang-qc-confirm'); await shot('63-baifang-qc-confirm');
+  await click('btn_confirm'); await sleep(260); await audit('64-baifang-qc-result'); await shot('64-baifang-qc-result');
+  await click('btn_over'); await sleep(150);
+  await click('btn_tx'); await sleep(240); await audit('65-baifang-tx-result'); await shot('65-baifang-tx-result');
+  await click('btn_over'); await sleep(150);
+  await click('btn_exit'); await sleep(180);
+  await openAudit('Baifang5'); await audit('66-baifang-txi-confirm'); await shot('66-baifang-txi-confirm'); await click('btn_over'); await sleep(150);
+  await openAudit('Baifang7'); await audit('67-baifang-js-confirm'); await shot('67-baifang-js-confirm'); await click('btn_over'); await sleep(150);
+
   // 输出报告
   let total = 0;
   for (const tag in report) {

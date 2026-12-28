@@ -53,6 +53,7 @@
       role: { list: [], obj: {} },
       tfData: null, pendingJw: null,
       xb: { state: 0, role: [], curRole: 0 }, xbjl: { list: [] }, lt: { role: [], idx: 0, first: false }, xd: null,
+      bfInfo: { role: 0, state: 0, count: 0 },
       gf: { list: [], first: false, power: 0 },
       ls: { list: [], power: 0, point: 0, add: 0 },
       lq: { list: [], power: 0 },
@@ -183,6 +184,7 @@
     var b = S.base, ai = S.actInfo;
     ai.useList = []; ai.pending = null; ai.totalDays = 30;
     S.xd = xdBlank(); // 原版：新月份重置仙道大会进度（initXdInfo）
+    S.bfInfo = { role: 0, state: 0, count: 0 }; // 原版：新月份重置拜访状态（dealActInfo）
     var picked = [], locked = null;
     for (var l = 0; l <= b.zmlv; l++) {
       var rows = D.actions.filter(function (a) { return a.zm_level === l; });
@@ -778,8 +780,8 @@
 
   /* ---------------- 行动入口 ---------------- */
   var UNSUPPORTED = {
-    7: '拍卖会', 9: '游历', 10: '宗门试炼', 11: '秘境', 12: '擂台战', 13: '藏宝阁', 14: '宗门产业',
-    15: '玄榜', 16: '深渊魔窟', 17: '宗门禁地', 18: '仙道大会', 19: '拜访'
+    7: '拍卖会', 9: '游历', 10: '宗门试炼', 11: '秘境', 13: '藏宝阁', 14: '宗门产业',
+    16: '深渊魔窟', 17: '宗门禁地'
   };
 
   function startAction(S, actionId, opts) {
@@ -1387,6 +1389,176 @@
     return { ok: true, removed: xd.state === 3 };
   }
 
+  /* ---------------- 拜访（WBaifang6 进入确认 / WBaifang1 拜访对象 / WBaifang2 结果 / WBaifang3-5,7 确认） ---------------- */
+  var BF_COST = 5; // 原版 ht.bfCount：加一次拜访行动消耗 5 仙玉
+  function bfRow() { return D.actions.filter(function (x) { return x.form === 19; })[0] || null; }
+  function bfStart(S, actionId) {
+    var a = D.actions.filter(function (x) { return x.id === actionId; })[0];
+    if (!a || a.form !== 19) return { ok: false, msg: '未知行动' };
+    if (S.actInfo.actList.indexOf(actionId) < 0) return { ok: false, msg: '本月行动列表中已无此项' };
+    if (!S.bfInfo) S.bfInfo = { role: 0, state: 0, count: 0 };
+    if (S.bfInfo.state === 0 && (S.actInfo.totalDays || 0) < (a.days || 3)) return { ok: false, msg: '本月剩余行动天数不足' };
+    S.actInfo.curAction = a;
+    return { ok: true, needInit: S.bfInfo.state === 0 };
+  }
+  function bfConfirm(S) { // WBaifang6 确定：首次进入扣 3 天，置 state=1,count=1（role 清空待选）
+    if (!S.actInfo.curAction || S.actInfo.curAction.form !== 19) return { ok: false, msg: '未进入拜访行动' };
+    if ((S.actInfo.totalDays || 0) < 3) return { ok: false, msg: '本月剩余行动天数不足' };
+    S.bfInfo.state = 1; S.bfInfo.count = 1; S.bfInfo.role = 0;
+    S.actInfo.totalDays -= 3;
+    return { ok: true };
+  }
+  function bfCancel(S) { S.actInfo.curAction = null; return { ok: true }; }
+  function bfClose(S) { // WBaifang1 退出：endAct(0)；only_m 规则：count>0 时行动留在本月行动列表
+    var a = (S.actInfo.curAction && S.actInfo.curAction.form === 19) ? S.actInfo.curAction : bfRow();
+    S.actInfo.curAction = a;
+    var keep = !!(S.bfInfo && S.bfInfo.count > 0);
+    endAct(S, 0, !keep);
+    return { ok: true, removed: !keep };
+  }
+  function bfSetRole(S, id) {
+    var r = S.role.obj[id]; if (!r || r.die) return { ok: false, msg: '无法拜访该修士' };
+    S.bfInfo.role = id; return { ok: true };
+  }
+  function bfRefresh(S) {
+    if ((S.base.xianyu || 0) < BF_COST) return { ok: false, msg: '仙玉不足' };
+    S.base.xianyu -= BF_COST; S.bfInfo.count = (S.bfInfo.count || 0) + 1;
+    return { ok: true, count: S.bfInfo.count, cost: BF_COST };
+  }
+  function bfList(S) { // WYouli2 拜访选人：本宗/外宗，过滤已陨落（原版过滤 1 号宗主；本复刻宗主不占 1 号 NPC 位）
+    var same = [], other = [];
+    S.role.list.forEach(function (id) {
+      var r = S.role.obj[id]; if (!r || r.die) return;
+      if (r.zmid === S.zm.zmid) same.push(id); else other.push(id);
+    });
+    return { same: same, other: other };
+  }
+  function bfInfoOf(S) {
+    var info = S.bfInfo || {}; var role = S.role.obj[info.role]; if (!role) return null;
+    var zm = S.zm.obj[role.zmid] || { zmmz: '散修', zmlv: 1 };
+    var posRow = zmPosRow(zm.zmlv || 1, role.zmpos) || D.zmPos[0];
+    return { info: info, role: role, zm: zm, posRow: posRow, posStr: itemStrCls(ZMPOS_TXT[role.zmpos - 1] || '', posRow.grade) };
+  }
+  function bfBtns(S) {
+    var c = bfInfoOf(S), info = S.bfInfo || {};
+    var on = !!(c && info.count > 0 && !c.role.die), alive = on && !c.role.jb;
+    return { can: on, alive: alive, refresh: (S.base.xianyu || 0) >= BF_COST, count: info.count || 0, cost: BF_COST };
+  }
+  function bfChanceT(my, opp) {
+    var d = my / Math.max(1, opp), t = 0;
+    if (d < 0.5) t = -1; else if (d < 0.9) t = 0.2; else if (d < 1) t = 0.5; else t = 1.1;
+    return t;
+  }
+  function bfShowVal(e) { // 原版 MPData.getShowValue（含 >=1e5 时按 1e4 记「万」的原版行为）
+    var a = 0, t = ''; e = parseFloat(e);
+    if (e >= 1e20 || e <= -1e20) { a = e / 1e20; t = '垓'; }
+    else if (e >= 1e16 || e <= -1e16) { a = e / 1e16; t = '京'; }
+    else if (e >= 1e12 || e <= -1e12) { a = e / 1e12; t = '兆'; }
+    else if (e >= 1e8 || e <= -1e8) { a = e / 1e8; t = '亿'; }
+    else if (e >= 1e5 || e <= -1e5) { a = e / 1e4; t = '万'; }
+    else { if (e.toString().indexOf('.') === -1) return String(e); a = e; }
+    var d = a.toString().split('.');
+    if (d.length > 1 && d[1].length > 1 && parseInt(d[1][1]) > 0) return d[0] + '.' + d[1][0] + d[1][1] + t;
+    if (d.length > 1 && d[1].length > 0 && parseInt(d[1][0]) > 0) return d[0] + '.' + d[1][0] + t;
+    return d[0] + t;
+  }
+  function bfHurtText(k) { return '<color=#f53838>' + (['轻伤', '重伤', '致命伤'][k - 1] || '轻伤') + '</color>'; }
+  function bfHurtSelf(S, k) { S.hurtInfo.state = k; S.hurtInfo.rate = [0.7, 0.5, 0.3][k - 1]; S.hurtInfo.day = [1, 2, 4][k - 1]; }
+  function bfTxiChance(S) { // 原版 btn_txi 成功率
+    var c = bfInfoOf(S); if (!c) return { ok: false, p: 0 };
+    var my = power(S), p = 0;
+    if (my >= c.role.power / 2) p = Math.min(Math.floor(my / c.role.power * 100), 100);
+    return { ok: true, p: p };
+  }
+  function bfJsChance(S) { // 原版 btn_js 成功率
+    var c = bfInfoOf(S); if (!c) return { ok: false, p: 0 };
+    var my = power(S), p = 0;
+    if (my >= c.role.power) p = Math.min(Math.floor(my / c.role.power / 2 * 100), 100);
+    return { ok: true, p: p };
+  }
+  function bfDo(S, kind) { // wh / qc / jb / tx / txi / js：改交情、写交往历史、战力/受伤/陨落，返回弹窗文案
+    var c = bfInfoOf(S); if (!c) return { ok: false, msg: '尚未选择拜访对象' };
+    var y = c.role, info = c.info;
+    if ((info.count || 0) <= 0) return { ok: false, msg: '拜访行动次数已用完，可消耗仙玉增加次数' };
+    if (y.die) return { ok: false, msg: '该修士已陨落' };
+    if ((kind === 'tx' || kind === 'txi' || kind === 'js') && y.jb) return { ok: false, msg: '已结拜的修士不可挑衅、偷袭或击杀' };
+    if (kind === 'qc' && y.jq < 100) return { ok: false, msg: '交情不满足条件' };
+    if (kind === 'jb' && y.jq < 500) return { ok: false, msg: '交情不满足条件' };
+    if (kind === 'txi' && y.jq > -100) return { ok: false, msg: '交情不满足条件' };
+    if (kind === 'js' && y.jq > -500) return { ok: false, msg: '交情不满足条件' };
+    if (kind === 'js' && y.zmid === S.zm.zmid) return { ok: false, msg: '不可击杀本门修士' };
+    if (['wh', 'qc', 'jb', 'tx', 'txi', 'js'].indexOf(kind) < 0) return { ok: false, msg: '未知拜访行为' };
+    var pre = [c.zm.zmmz, c.posStr, y.mz];
+    var dlt = function (n) { return n > 0 ? '+' + n : String(n); };
+    var pop = function (tpl, args) { return fmtArgs(dealJwSex(tpl, y.sex), args); };
+    var hist = function (tpl, args) { setRoleProp(S, y.id, 'jw', pop(tpl, args || [])); };
+    info.count--;
+    if (kind === 'wh') {
+      setRoleProp(S, y.id, 'jq', y.jq + 10);
+      hist('登门拜访，上前对q%亲切问候，俩人交情k%', ['+10']);
+      return { ok: true, kind: kind, title: '问候', text: pop('拜访[a%]b%c%，上前对q%亲切问候，俩人交情k%', pre.concat(['+10'])) };
+    }
+    if (kind === 'qc') {
+      var win = Math.random() < bfChanceT(power(S), y.power);
+      var d = Math.min(U.rnd(30, 50) * (y.state + S.base.state), 2000);
+      setRoleProp(S, y.id, 'jq', y.jq + 20);
+      setRoleProp(S, y.id, 'power', y.power + d);
+      S.base.power += d;
+      hist(win ? '登门拜访，与q%进行切磋，获得胜利，俩人交情k%' : '登门拜访，与q%进行切磋，不幸落败，俩人交情k%', ['+20']);
+      var tpl = win ? '拜访[a%]b%c%，与q%进行切磋，获得胜利，俩人战力均+d%，俩人交情k%' : '拜访[a%]b%c%，与q%进行切磋，不幸落败，俩人战力均+d%，俩人交情k%';
+      return { ok: true, kind: kind, title: '切磋', win: win, deltaPower: d, text: pop(tpl, pre.concat([String(d), '+20'])) };
+    }
+    if (kind === 'jb') {
+      var s = Math.min(U.rnd(80, 120) * (y.state + S.base.state), 5000);
+      setRoleProp(S, y.id, 'jq', y.jq + 50);
+      setRoleProp(S, y.id, 'power', y.power + s);
+      S.base.power += s;
+      setRoleProp(S, y.id, 'jb', 1);
+      hist('登门拜访，与q%进行结拜，俩人交情k%', ['+50']);
+      return { ok: true, kind: kind, title: '结拜', deltaPower: s, text: pop('拜访[a%]b%c%，与q%进行结拜，两人战力均+d%，俩人交情k%', pre.concat([String(s), '+50'])) };
+    }
+    if (kind === 'tx') {
+      setRoleProp(S, y.id, 'jq', y.jq - 10);
+      hist('登门拜访，上前挑衅q%，俩人交情k%', ['-10']);
+      return { ok: true, kind: kind, title: '挑衅', text: pop('拜访[a%]b%c%，上前挑衅q%，俩人交情k%', pre.concat(['-10'])) };
+    }
+    // 偷袭/击杀共用的受伤等级与战力折损随机
+    var rollHurt = function () {
+      var k = 3, l = 0.3 * y.power, w = 100 * Math.random();
+      if (w < 50) { k = 1; l = 0.1 * y.power; } else if (w < 80) { k = 2; l = 0.2 * y.power; }
+      return { k: k, l: Math.floor(l) };
+    };
+    if (kind === 'txi') {
+      var tc = bfTxiChance(S).p, okT = 100 * Math.random() < tc, h1 = rollHurt();
+      setRoleProp(S, y.id, 'jq', y.jq - 20);
+      if (okT) {
+        setRoleProp(S, y.id, 'power', y.power - h1.l);
+        hist('登门拜访，对q%进行偷袭，偷袭成功，俩人交情k%', ['-20']);
+        return { ok: true, kind: kind, title: '偷袭', win: true, hurt: h1.k, loss: h1.l, text: pop('拜访[a%]b%c%，对q%进行偷袭，偷袭成功，对方受到e%战力降低d%，俩人交情k%', pre.concat([bfHurtText(h1.k), bfShowVal(h1.l), '-20'])) };
+      }
+      bfHurtSelf(S, h1.k);
+      hist('登门拜访，对q%进行偷袭，偷袭失败，俩人交情k%', ['-20']);
+      return { ok: true, kind: kind, title: '偷袭', win: false, hurt: h1.k, text: pop('拜访[a%]b%c%，对q%进行偷袭，偷袭失败，自身受到e%，俩人交情k%', pre.concat([bfHurtText(h1.k), '-20'])) };
+    }
+    // js 击杀
+    var jc = bfJsChance(S).p, e = 1;
+    if (!(100 * Math.random() < jc)) e = jc <= 0 ? 2 : (Math.random() < 0.5 ? 2 : 3);
+    if (e === 1) {
+      setRoleProp(S, y.id, 'die', 1);
+      hist('登门拜访，对q%进行击杀，击杀成功，q%最终陨落');
+      return { ok: true, kind: kind, title: '击杀', win: true, dead: true, text: pop('拜访[a%]b%c%，对q%进行击杀，击杀成功，对方陨落', pre) };
+    }
+    var h2 = rollHurt();
+    setRoleProp(S, y.id, 'jq', y.jq - 50);
+    hist('登门拜访，对q%进行击杀，击杀失败，俩人交情k%', ['-50']);
+    if (e === 2) {
+      bfHurtSelf(S, h2.k);
+      return { ok: true, kind: kind, title: '击杀', win: false, hurt: h2.k, text: pop('拜访[a%]b%c%，对q%进行击杀，击杀失败，自身受到e%，俩人交情k%', pre.concat([bfHurtText(h2.k), '-50'])) };
+    }
+    setRoleProp(S, y.id, 'power', y.power - h2.l);
+    return { ok: true, kind: kind, title: '击杀', win: false, hurt: h2.k, loss: h2.l, text: pop('拜访[a%]b%c%，对q%进行击杀，虽击杀失败，但对方受到e%战力降低d%，后侥幸让q%逃跑，俩人交情k%', pre.concat([bfHurtText(h2.k), bfShowVal(h2.l), '-50'])) };
+  }
+
   /* ---------------- 玩家公开快照（在线排行榜/擂台/拜访等公共数据的最小集合；格式见 docs/snapshot-format.md） ---------------- */
   function publicSnapshot(S, extra) {
     extra = extra || {};
@@ -1434,6 +1606,7 @@
     xbEnsure: xbEnsure, xbFight: xbFight, xbBuildRoles: xbBuildRoles, xbWinChance: xbWinChance, xbjlList: xbjlList, claimXbjl: claimXbjl, beginZeroAct: beginZeroAct,
     ltGetRole: ltGetRole, ltEnsure: ltEnsure, ltIgnore: ltIgnore, ltFight: ltFight, leitRow: leitRow,
     xdStart: xdStart, xdNext: xdNext, xdFight: xdFight, xdGrant: xdGrant, xdAwardInfo: xdAwardInfo, xdClose: xdClose, xdEnsure: xdEnsure, xdGetXtRole: xdGetXtRole, xdRow: xdRow, xdIsOver: xdIsOver,
+    bfStart: bfStart, bfConfirm: bfConfirm, bfCancel: bfCancel, bfClose: bfClose, bfSetRole: bfSetRole, bfRefresh: bfRefresh, bfList: bfList, bfBtns: bfBtns, bfInfoOf: bfInfoOf, bfTxiChance: bfTxiChance, bfJsChance: bfJsChance, bfDo: bfDo, BF_COST: BF_COST,
     applyTufaChoice: applyTufaChoice, eventContent: eventContent, publicSnapshot: publicSnapshot,
     addGong: addGong, addLs: addLs, addLq: addLq, addCl: addCl, addDy: addDy,
     UNSUPPORTED: UNSUPPORTED

@@ -425,6 +425,7 @@
     if (a.form === 15) return startXuanbang(a);
     if (a.form === 12) return startLeitai(a);
     if (a.form === 18) return startXddh(a);
+    if (a.form === 19) return startBaifang(a);
     if (E.UNSUPPORTED[a.form]) return msg('未复刻', '「' + E.UNSUPPORTED[a.form] + '」在原版依赖 NPC / 独立子系统，本次复刻未包含（点击不消耗天数）。');
     if (a.form === 5) return winLiandf1(a);
     if (a.form === 6) return winDuanzaofan1(a);
@@ -1998,6 +1999,183 @@
     return h;
   }
 
+  /* ================= 拜访：WBaifang6（进入确认）/ WBaifang1（拜访对象）/ WYouli2（选人）/ WBaifang2（结果）/ WBaifang3-5,7（确认） ================= */
+  function startBaifang(a) {
+    var r = E.bfStart(S, a.id); if (!r.ok) return msg('提示', r.msg);
+    save();
+    var h = r.needInit ? winBaifang6(a) : winBaifang1(a);
+    refreshHall(); return h;
+  }
+  function bfSetBtn(btn, cond) {
+    if (!btn) return;
+    btn.style.opacity = cond ? 1 : 0.45;
+    btn.style.pointerEvents = cond ? 'auto' : 'none';
+    btn.style.cursor = cond ? 'pointer' : 'default';
+  }
+  function winBaifang6(a) {
+    var h = addLayer('WBaifang6');
+    setLabel(h.find('label_title'), '拜访');
+    setLabel(h.find('lay_text/label_zm/label_text'), '拜访耗时3天');
+    setLabel(h.find('lay_text/label_num/label_text'), '可拜访已登场的修士');
+    h.on('btn_confirm', function () {
+      var r = E.bfConfirm(S); if (!r.ok) return msg('提示', r.msg);
+      save(); removeLayer(h); winBaifang1(a); refreshHall();
+    });
+    h.on('btn_exit', function () { E.bfCancel(S); save(); removeLayer(h); refreshHall(); });
+    return h;
+  }
+  function bfShowResult(title, text) {
+    var h = addLayer('WBaifang2');
+    setLabel(h.find('label_title'), title);
+    setRich(h.find('node_res/label_res'), text);
+    h.on('btn_over', function () { removeLayer(h); });
+    return h;
+  }
+  function bfAsk(layerName, text, onOk) {
+    var h = addLayer(layerName);
+    if (text != null) setRich(h.find('node_res/label_res'), text);
+    h.on('btn_over', function () { removeLayer(h); });
+    h.on('btn_confirm', function () { removeLayer(h); onOk(); });
+    return h;
+  }
+  function openBaifangPicker(onPick) {
+    var h = addLayer('WYouli2');
+    setLabel(h.find('lbl_title'), '拜访');
+    var tpl = h.find('node_clone').cloneNode(true); h.hide('node_clone');
+    var content = h.find('WYouli2/node_rh/scr/view/content'); content.dataset.manual = '1';
+    content.style.left = '0px'; content.style.top = '0px'; content.style.bottom = 'auto'; content.style.width = '612px'; content.style.height = 'auto';
+    var view = h.find('WYouli2/node_rh/scr/view'); view.style.overflowY = 'auto'; view.style.overflowX = 'hidden';
+    h.hide('node_top/node_slc');
+    var SORTS = ['按交情从高到低排序', '按交情从低到高排序', '按战力从高到低排序', '按战力从低到高排序', '按境界从高到低排序', '按境界从低到高排序'];
+    var pageIdx = 0, sortType = 0;
+    function sorted(ids) {
+      var f = [
+        function (a, b) { return b.jq - a.jq; }, function (a, b) { return a.jq - b.jq; },
+        function (a, b) { return b.power - a.power; }, function (a, b) { return a.power - b.power; },
+        function (a, b) { return b.state - a.state; }, function (a, b) { return a.state - b.state; }
+      ][sortType];
+      return ids.map(function (id) { return S.role.obj[id]; }).filter(Boolean).sort(f);
+    }
+    function render() {
+      var lists = E.bfList(S), arr = sorted(pageIdx === 0 ? lists.same : lists.other);
+      var w0 = h.find('node_btn/btn_my/spr_wxz'), w1 = h.find('node_btn/btn_sj/spr_wxz');
+      if (w0) w0.style.opacity = pageIdx === 0 ? '0' : '1';
+      if (w1) w1.style.opacity = pageIdx === 1 ? '0' : '1';
+      content.innerHTML = '';
+      arr.forEach(function (r, i) {
+        var el = tpl.cloneNode(true); el.style.display = '';
+        el.style.position = 'absolute'; el.style.left = ((i % 4) * 153 + 6) + 'px'; el.style.top = (Math.floor(i / 4) * 282 + 6) + 'px'; el.style.bottom = 'auto';
+        el.style.width = '147px'; el.style.height = '264px';
+        setPhotoIn(qp(el, 'spr_photo'), r);
+        setLabel(qp(el, 'label_name'), r.mz + '[' + (r.sex === 1 ? '男' : '女') + ']');
+        var b0 = qp(el, 'btn_0'); setLabel(qp(el, 'btn_0/lbl_text'), '拜访');
+        var b1 = qp(el, 'btn_1'), b2 = qp(el, 'btn_2');
+        if (b1) b1.style.display = 'none'; if (b2) b2.style.display = 'none';
+        if (b0) {
+          b0.style.pointerEvents = 'auto'; b0.style.cursor = 'pointer';
+          b0.addEventListener('click', function () { removeLayer(h); onPick(r.id); });
+        }
+        content.appendChild(el);
+      });
+      var rows = Math.ceil(arr.length / 4);
+      content.style.height = Math.max(770, rows * 282 + 12) + 'px';
+      relayout(h);
+    }
+    h.on('node_btn/btn_my', function () { pageIdx = 0; render(); });
+    h.on('node_btn/btn_sj', function () { pageIdx = 1; render(); });
+    var sortEls = Array.prototype.filter.call(h.find('node_top/node_slc').querySelectorAll('.og-node'), function (el) { return /item_clone$/.test(el.dataset.name || ''); });
+    sortEls.forEach(function (el, i) {
+      el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer';
+      el.addEventListener('click', function () { sortType = i; setLabel(h.find('node_top/btn_slc/label_slc'), SORTS[i]); h.hide('node_top/node_slc'); render(); });
+    });
+    h.on('node_top/btn_slc', function () { var s = h.find('node_top/node_slc'); s.style.display = (s.style.display === 'none') ? '' : 'none'; });
+    h.on('btn_exit', function () { removeLayer(h); });
+    setLabel(h.find('node_top/btn_slc/label_slc'), SORTS[0]);
+    render();
+    return h;
+  }
+  function winBaifang1(a) {
+    var h = addLayer('WBaifang1');
+    function fillTarget() {
+      var c = E.bfInfoOf(S); if (!c) return;
+      var role = c.role, p = 'node_info1/lay_info/';
+      setPhotoIn(h.find(p + 'node_spr/spr_photo'), role);
+      setLabel(h.find(p + 'label_name/label_name'), role.mz);
+      setLabel(h.find(p + 'label_power/label_power'), showVal(role.power));
+      setLabel(h.find(p + 'label_lucky/label_lucky'), role.lucky);
+      setLabel(h.find(p + 'label_jq/label_jq'), role.jq);
+      var st = D.states[role.state - 1] || D.states[0]; setRich(h.find(p + 'label_state/label_state'), itemStr(st.name, st.grade));
+      var bd = D.bodies.filter(function (b) { return b.id === role.linggen; })[0] || D.bodies[0]; setRich(h.find(p + 'label_lg/label_lg'), itemStr(pinText(bd.pin) + bd.name, bd.grade));
+      setLabel(h.find(p + 'label_zm/label_zm'), c.zm.zmmz);
+      setRich(h.find(p + 'label_zm/label_pos'), itemStr(c.posRow.shenfen, c.posRow.grade));
+      var jq = E.roleJqName(role.jq || 0); setRich(h.find(p + 'label_gx/label_gx'), itemStr(jq.name, jq.grade));
+    }
+    function render() {
+      var info = S.bfInfo || { role: 0, count: 0 };
+      var has = !!(info.role && S.role.obj[info.role]);
+      h.find('node_info1/lay_info').style.display = has ? '' : 'none';
+      h.find('node_info2').style.display = has ? '' : 'none';
+      var add = h.find('node_info1/btn_add'); add.style.display = has ? 'none' : '';
+      if (has) {
+        fillTarget();
+        setLabel(h.find('node_info2/lbl_count/lbl_count'), '行动次数：' + (info.count || 0));
+        setLabel(h.find('node_info2/btn_xx/lay_xx/lbl_xx'), String(E.BF_COST));
+        var b = E.bfBtns(S);
+        bfSetBtn(h.find('node_info2/btn_xx'), b.refresh);
+        bfSetBtn(h.find('node_info2/btn_wh'), b.can);
+        bfSetBtn(h.find('node_info2/btn_qc'), b.can);
+        bfSetBtn(h.find('node_info2/btn_jb'), b.alive);
+        bfSetBtn(h.find('node_info2/btn_tx'), b.alive);
+        bfSetBtn(h.find('node_info2/btn_txi'), b.alive);
+        bfSetBtn(h.find('node_info2/btn_js'), b.alive);
+      }
+      relayout(h);
+    }
+    function afterAct(kind) {
+      var r = E.bfDo(S, kind); if (!r.ok) return msg('提示', r.msg);
+      save(); render(); refreshHall();
+      bfShowResult(r.title, r.text);
+    }
+    function askOrDo(kind) {
+      var info = S.bfInfo || {}; var role = S.role.obj[info.role]; if (!role) return;
+      var b = E.bfBtns(S);
+      if (!b.can || (role.jb && kind !== 'wh' && kind !== 'qc')) return;
+      if (kind === 'txi' || kind === 'js') {
+        if (kind === 'txi' && role.jq > -100) return msg('提示', '交情不满足条件');
+        if (kind === 'js' && role.jq > -500) return msg('提示', '交情不满足条件');
+        if (kind === 'js' && role.zmid === S.zm.zmid) return msg('提示', '不可击杀本门修士');
+        var p = kind === 'txi' ? E.bfTxiChance(S).p : E.bfJsChance(S).p;
+        var txt = kind === 'txi'
+          ? '当前偷袭成功率' + p + '%，偷袭成功会使对方战力降低，偷袭失败自身会受伤，是否进行偷袭？'
+          : '当前击杀成功率' + p + '%，击杀成功对方会陨落，击杀失败自身会受伤，是否进行击杀？';
+        return bfAsk(kind === 'txi' ? 'WBaifang5' : 'WBaifang7', txt, function () { afterAct(kind); });
+      }
+      if (kind === 'qc' || kind === 'jb') {
+        if (kind === 'qc' && role.jq < 100) return msg('提示', '交情不满足条件');
+        if (kind === 'jb' && role.jq < 500) return msg('提示', '交情不满足条件');
+        return bfAsk(kind === 'qc' ? 'WBaifang3' : 'WBaifang4', null, function () { afterAct(kind); });
+      }
+      afterAct(kind);
+    }
+    h.find('node_info1/btn_add').addEventListener('click', function () {
+      if ((S.bfInfo || {}).role) return;
+      openBaifangPicker(function (roleId) {
+        var r = E.bfSetRole(S, roleId); if (!r.ok) return msg('提示', r.msg);
+        save(); render();
+      });
+    });
+    h.on('btn_xx', function () { var r = E.bfRefresh(S); if (!r.ok) return msg('提示', r.msg); save(); render(); });
+    h.on('btn_wh', function () { askOrDo('wh'); });
+    h.on('btn_qc', function () { askOrDo('qc'); });
+    h.on('btn_jb', function () { askOrDo('jb'); });
+    h.on('btn_tx', function () { askOrDo('tx'); });
+    h.on('btn_txi', function () { askOrDo('txi'); });
+    h.on('btn_js', function () { askOrDo('js'); });
+    h.on('btn_exit', function () { removeLayer(h); E.bfClose(S); save(); refreshHall(); });
+    render();
+    return h;
+  }
+
   /* ---------------- 窗口注册表 ---------------- */
   var WINS = { WXinxi: winXinxi, WGongfa: winGongfa, WLingshou: function () { winBagList('ls'); }, WLingqi: function () { winBagList('lq'); }, WDanyao: winDanyao, WChuwj: winChuwj, WZongmen: winZongmen, WHurt: winHurt, WJiaowang: winJiaowang };
 
@@ -2079,6 +2257,26 @@
         S.xd.state = 3; S.xd.cur = 3; S.xd.res = [1, 1, 2];
         S.xd.role.forEach(function (e, i) { if (e) e.state = i === 2 ? 2 : 1; });
         return winXddh3(xa, function () { });
+      }
+      if (kind === 'Baifang6' || kind === 'Baifang1' || kind === 'BaifangPick' || kind === 'Baifang5' || kind === 'Baifang7') {
+        // 拜访需要至少几名已登场修士：没有就补 3 名本宗 + 2 名外宗
+        if (S.role.list.length < 5) {
+          [1, 2, 3].forEach(function (p) { try { E.initNewRole(S, 1, p, S.zm.zmid); } catch (e) { } });
+          for (var kb = 0; kb < 2; kb++) { try { E.initNewRole(S, 1, 1); } catch (e) { } }
+        }
+        var ba = D.actions.filter(function (x) { return x.id === 934; })[0];
+        S.actInfo.totalDays = 30; if (S.actInfo.actList.indexOf(934) < 0) S.actInfo.actList.push(934); S.actInfo.curAction = ba;
+        var cands = S.role.list.filter(function (id) { var r = S.role.obj[id]; return r && !r.die; });
+        var tid = (kind === 'BaifangPick') ? (cands.filter(function (id) { return S.role.obj[id].zmid === S.zm.zmid; })[0] || cands[0]) : cands[0];
+        var target = S.role.obj[tid]; if (!target) return null;
+        target.jq = 150; target.jw = ['登门拜访，与' + target.mz + '相谈甚欢，俩人交情<color=#36A800>+10</color>'];
+        if (kind === 'Baifang6') { S.bfInfo = { role: 0, state: 0, count: 0 }; return winBaifang6(ba); }
+        S.bfInfo = { role: target.id, state: 1, count: 3 };
+        if (kind === 'Baifang5') { return bfAsk('WBaifang5', '当前偷袭成功率' + E.bfTxiChance(S).p + '%，偷袭成功会使对方战力降低，偷袭失败自身会受伤，是否进行偷袭？', function () { }); }
+        if (kind === 'Baifang7') { return bfAsk('WBaifang7', '当前击杀成功率' + E.bfJsChance(S).p + '%，击杀成功对方会陨落，击杀失败自身会受伤，是否进行击杀？', function () { }); }
+        var hbf = winBaifang1(ba);
+        if (kind === 'BaifangPick') { target.jq = -600; return openBaifangPicker(function () { }); }
+        return hbf;
       }
       if (kind === 'Tufa') {
         if (!S.role.list.length) E.initNewRole(S, 1, 1, S.zm.zmid);

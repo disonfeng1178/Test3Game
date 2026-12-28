@@ -155,3 +155,17 @@ node tools/prefab_list.mjs WGongfa                        # 只列带文字/按�
 - 流程：`xdStart`（进入即 state 0→1、`xdGetXtRole` 抽 3 人、`power = power(S)`）→ 每场选 1 人 `xdFight`（`xd.power` 与对手战力比决定胜率，5 胜/6 负；立即结算并 `totalDays -= 1`；胜且 cur==3 或天数≤0 → state 2，负 → state 2 且 power 0）→ `WXddh2` 确定回列表 → `isOver = res.length >= cur || state==2` 时 `btn_next` 可点：state 1 则 `xdNext` 场次 +1 换 3 人；state 2 则转 state 3 开 `WXddh3` 发灵源（`xdGrant`，`awarded` 防重复；`getShowValue` 显示使用后战力）。关闭 `WXddh1` 走 `xdClose`：`endAct(0)`，`state==3` 才移除行动 933。
 - 角色 id 注意：`initNewRole(..., save=false)` 给临时角色的 id 都是 `list.length+1`，可能撞号；`xdSaveRole` 在原版 `saveRole` 基础上，遇 id 已被占用时重新分配 `list.length+1` 起的空号并回写 `role.id`（对局列表用同一对象，后续 setRoleProp/卡片读取都取新 id）。
 - 界面要点：`WXddh1` 3 个固定槽位 `node_info1..3`（非克隆），`btn_yz` 在 state==0 且 `totalDays>0 && !isOver` 时可用；`node_res` 显示获胜/落败（spr_win/spr_lose）。`WXddh`/`WXddh2` 与玄榜同构复用 `stepDriver` + `setPhotoIn`；`WXddh3` 的 `node_res/node_suc` 与 `node_res/node_fail` 二选一显示，灵源类型图标用 `setSpriteSrc(el,'ui','wx0'+type)`（原版 setTypePic → ui/wx01..06）。
+
+## 12. 第八轮：拜访（WBaifang6 / WBaifang1 / WYouli2 / WBaifang2~7）
+
+- 数据：`xxrs_ai` 表（1800 行，按 body_id 分组）本模块未直接用到；拜访行为文案/阈值全部来自原版 `WBaifang1.js` 的硬编码。
+- 状态：`S.bfInfo = { role, state, count }`（state 0 未进入 / 1 已进入；role 0 = 未选拜访对象；count = 剩余拜访次数）；`rollActions` 每月重置（对齐原版 `dealActInfo → bfInfo.state=0`）。
+- 流程：行动卡（form 19 / id 934，耗时 3 天，第 121 月起每 3 个月可出）→ `bfStart` → 首次 `WBaifang6` 确认（`bfConfirm`：扣 3 天、count=1、state=1、role=0）→ `WBaifang1`。`state=1` 且行动仍在行动列表时可直接重进 `WBaifang1`。
+  - 退出：`bfClose` = `endAct(S, 0, !(count > 0))`，即原版 `MHall.endAct` 对 form 19 的 `only_m` 规则：还有剩余次数则行动保留，次数为 0 才移除（不额外扣天，3 天已在确认时扣）。
+- 选人：`node_info1/btn_add` → `WYouli2`（原版 `setCloneItem/checkBaifang`）：页签 `btn_my`(本宗)/`btn_sj`(修真界) = `bfList` 的 same/other（过滤 die，按 sex 不分页）；排序下拉 6 项与 `WJiaowang` 相同；克隆 `node_clone`（147×264，photo/ixk11/label_name/btn_0，隐藏 btn_1/btn_2）4 列网格排入 `node_rh/scr/view/content`（manual），点 `btn_0` → `bfSetRole` → 回到 `WBaifang1` 重绘。
+- 面板：`node_info1/lay_info`（头像/名字/战力/气运/交情/境界/灵根/宗门+职位/关系）与 `node_info2`（行动次数、`btn_xx` +5 仙玉 +1 次、六个按钮 + 静态门槛说明「需交情>=100 / >=500 / <=-100 / <=-500」）。
+  - `btn_xx` → `bfRefresh`（`ht.bfCount`=5 仙玉）；`btn_wh`/`btn_qc`/`btn_jb`/`btn_tx`/`btn_txi`/`btn_js` 的启用条件与原版 `setBtnState` 一致（count>0、!die，且 tx/txi/js 需 !jb），不满足门槛时点击 `msg('提示','交情不满足条件')`；击杀本宗另提示「不可击杀本门修士」。
+  - 确认弹窗：`WBaifang3`（切磋，默认文案）、`WBaifang4`（结拜，默认文案）——注意这两个 prefab 内嵌 `WBaifang3` 节点，路径以 `WBaifang3/` 开头；`WBaifang5`（偷袭）/`WBaifang7`（击杀）在 `node_res/label_res` 写入含成功率的提示（530×108 rich）。`btn_over` 取消、`btn_confirm` 执行。
+  - 结果弹窗 `WBaifang2`：`label_title` = 问候/切磋/结拜/挑衅/偷袭/击杀，`node_res/label_res` = `bfDo` 生成的富文本（含 `<color=#36A800>` 或 `#f53838>` 的交情变化、受伤文本、`bfShowVal` 数字格式）；`btn_over` 关闭。
+- `bfDo` 六种行为（围栏在引擎，按钮只调用）：与原版逐行对应；其中切磋胜负同玄榜胜率（`Math.random() < t`，t=-1/0.2/0.5/1.1）；切磋/结拜双方战力增加同时加 `S.base.power`（原版 `getTableAward([5, s])`）；偷袭/击杀共用随机受伤等级与折损（w<50 轻伤 10%、w<80 重伤 20%、否则致命伤 30%）；击杀成功不改交情，失败 −50。
+- 自检：auditOpen 新增 `Baifang6 / Baifang1 / BaifangPick / Baifang5 / Baifang7`；og_audit 步骤 59~67（审计时给首个候选设 jq=150、次数 3 以覆盖多分支）；`test_engine.mjs` 追加拜访断言块。审计 96 状态 0 违规 0 JS 异常。
