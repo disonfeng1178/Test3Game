@@ -55,6 +55,7 @@
       xb: { state: 0, role: [], curRole: 0 }, xbjl: { list: [] }, lt: { role: [], idx: 0, first: false }, xd: null,
       bfInfo: { role: 0, state: 0, count: 0 }, pmhInfo: { rwd: [], state: 0, count: 0, isJp: false },
       ylInfo: { role: [], roleCount: 0, refuse: [], rwd: [], state: 0, event: [], days: 0, day: 0, des: [], sexType: 0, pending: null },
+      mjInfo: { mjList: [], state: 0, event: [], day: 0, days: 0, idx: 0, power: 0, pk: null, poz: null },
       gf: { list: [], first: false, power: 0 },
       ls: { list: [], power: 0, point: 0, add: 0 },
       lq: { list: [], power: 0 },
@@ -190,6 +191,7 @@
     S.bfInfo = { role: 0, state: 0, count: 0 }; // 原版：新月份重置拜访状态（dealActInfo）
     S.pmhInfo = { rwd: [], state: 0, count: 0, isJp: false }; // 原版：新月份重置拍卖会（initPmhInfo）
     S.ylInfo = ylBlank(); // 原版：新月份重置游历（initYlInfo）
+    S.mjInfo = mjBlank(); // 原版：新月份重置秘境（initMjInfo）
     var picked = [], locked = null;
     for (var l = 0; l <= b.zmlv; l++) {
       var rows = D.actions.filter(function (a) { return a.zm_level === l; });
@@ -785,7 +787,7 @@
 
   /* ---------------- 行动入口 ---------------- */
   var UNSUPPORTED = {
-    10: '宗门试炼', 11: '秘境', 13: '藏宝阁', 14: '宗门产业',
+    10: '宗门试炼', 13: '藏宝阁', 14: '宗门产业',
     16: '深渊魔窟', 17: '宗门禁地'
   };
 
@@ -1895,6 +1897,182 @@
     return { ok: true };
   }
 
+  /* ---------------- 秘境（WMijing1 列表 / WMijing 探索 / WMijing2 破阵 / WMijing3 开箱 / WMijing4 遇怪·老怪·遭遇·遇险） ---------------- */
+  function mjBlank() { return { mjList: [], state: 0, event: [], day: 0, days: 0, idx: 0, power: 0, pk: null, poz: null }; }
+  function mjEnsure(S) {
+    if (!S.mjInfo || typeof S.mjInfo.state !== 'number') S.mjInfo = mjBlank();
+    var m = S.mjInfo;
+    if (!Array.isArray(m.mjList)) m.mjList = [];
+    if (!Array.isArray(m.event)) m.event = [];
+    ['day', 'days', 'idx', 'power'].forEach(function (k) { if (typeof m[k] !== 'number') m[k] = 0; });
+    if (m.pk === undefined) m.pk = null;
+    if (m.poz === undefined) m.poz = null;
+    if (m.state > 0 && m.state < 3 && (S.actInfo.totalDays || 0) <= 0) m.state = 3; // 原版 WMijing.updateDay
+    return m;
+  }
+  function mjAction() { return D.actions.filter(function (x) { return x.form === 11; })[0] || null; }
+  function mjRow(id) { for (var i = 0; i < D.mij.length; i++) if (D.mij[i].id === id) return D.mij[i]; return null; }
+  function mjCur(S) { var m = mjEnsure(S); return mjRow(m.mjList[m.idx] && m.mjList[m.idx].id); }
+  function mjSetData(S) { // 原版 WMijing1.setMjData：1 个已解锁秘境必出 + 其余按 rate 概率最多 5 个
+    var m = mjEnsure(S);
+    if (m.mjList.length) return m.mjList;
+    var st = S.base.state || 1;
+    var a = D.mij.filter(function (r) { return r.min_state <= st; });
+    var t = a.length ? U.pick(a).id : 1;
+    var e = [];
+    D.mij.forEach(function (r) { if (r.id !== t && 100 * Math.random() < r.rate) e.push(r.id); });
+    var w = Math.min(5, e.length);
+    e = U.shuffle(e).slice(0, w);
+    m.mjList = [{ id: t, state: 0 }].concat(e.map(function (id) { return { id: id, state: 0 }; }));
+    return m.mjList;
+  }
+  function mjListInfo(S) {
+    var m = mjEnsure(S); mjSetData(S);
+    var out = [];
+    m.mjList.forEach(function (slot, idx) {
+      var row = mjRow(slot.id); if (!row) return;
+      var i = slot.state;
+      if (i === 0 && ((S.base.state || 1) < row.min_state || (S.actInfo.totalDays || 0) < row.days)) i = 2;
+      out.push({ idx: idx, id: slot.id, row: row, state: slot.state, disp: i, canEnter: i === 0 });
+    });
+    return out;
+  }
+  function mjEnter(S, idx) {
+    var m = mjEnsure(S); mjSetData(S);
+    var slot = m.mjList[idx]; if (!slot) return { ok: false, msg: '没有该秘境' };
+    var row = mjRow(slot.id); if (!row) return { ok: false, msg: '秘境数据缺失' };
+    if (slot.state !== 0) return { ok: false, msg: '该秘境已探索过' };
+    if ((S.base.state || 1) < row.min_state) return { ok: false, msg: '境界不足，无法进入' };
+    if ((S.actInfo.totalDays || 0) < row.days) return { ok: false, msg: '本月剩余行动天数不足' };
+    slot.state = 1; m.idx = idx; m.days = row.days; m.day = 0; m.state = 1; m.power = power(S); m.event = []; m.pk = null; m.poz = null;
+    var a = mjAction(); if (a && S.actInfo.actList.indexOf(a.id) >= 0) S.actInfo.curAction = a;
+    return { ok: true, row: row, days: row.days, power: m.power };
+  }
+  function mjEventType(S) { // 原版 WMijing.dealEvent：1e4 随机落在 xxrs_mij_type 的 rate1..rate2
+    var d = U.rnd(1, 10000);
+    for (var i = 0; i < D.mijType.length; i++) { var r = D.mijType[i]; if (r.rate1 <= d && d <= r.rate2) return r.type; }
+    return 1;
+  }
+  function mjItemText(S, type, val, isBox) { // 原版 WMijing3/4.getEventText 的 x% 替换片段
+    if (val == null) return '';
+    if (typeof val === 'number') {
+      if (!isBox) return String(val);
+      var suf = type === 1 ? '修为' : type === 2 ? '灵石' : type === 3 ? '仙玉' : '';
+      return String(val) + suf;
+    }
+    var it = ylItemInfo(type, val[0]); if (!it) return '';
+    var nm = itemStrCls(it.name, it.grade);
+    if (it.kind && it.pin) nm = '[' + KIND_TXT[it.kind - 1] + '级' + PIN_TXT[it.pin - 1] + ']' + nm;
+    if (isBox) { if (val[1] && val[1] > 0) nm += '*' + val[1]; }
+    else if (type === 12 || type === 13) nm += 'x' + val[1];
+    return nm;
+  }
+  function mjGrant(S, type, val) { // 原版 WMijing3/4.getRwd + getTableAward
+    if (val == null) return;
+    switch (type) {
+      case 1: S.base.xiuwei += val; break;
+      case 2: S.base.lingshi += val; break;
+      case 3: S.base.xianyu += val; break;
+      case 4: addCl(S, 'lh', val[0], val[1]); break;
+      case 5: S.base.power += val; break;
+      case 11: val.forEach(function (id) { addGong(S, id); }); break;
+      case 12: addCl(S, 'lc', val[0], val[1]); break;
+      case 13: addCl(S, 'zc', val[0], val[1]); break;
+      case 14: val.forEach(function (id) { addLq(S, id); }); break;
+    }
+  }
+  function mjEndEvent(S, text, a, failCode) { // 原版 WMijing.endEvent
+    var m = mjEnsure(S), ai = S.actInfo;
+    var d = a;
+    if (d > ai.totalDays) d = ai.totalDays;
+    m.event.push([text, null]);
+    if (m.day + d >= m.days) { d = m.days - m.day; m.state = 3; }
+    m.day += d; ai.totalDays -= d;
+    var st = m.state;
+    if (ai.totalDays <= 0) { ai.totalDays = 0; m.state = 3; }
+    if (failCode && st < failCode) m.state = failCode;
+    return { added: d, state: m.state, day: m.day };
+  }
+  function mjPozInfo(S) { // 原版 WMijing2.init
+    var m = mjEnsure(S), mij = mjCur(S); if (!mij) return null;
+    var all = D.mijPoz[String(mij.grade)] || [];
+    var pool = all.filter(function (r) { return (m.days - m.day) >= r.day; });
+    if (!pool.length) pool = all;
+    if (!pool.length) return null;
+    var r = U.pick(pool);
+    var aw = String(r.award).split('|').map(Number);
+    var xiuwei = ylRewardInfo(S, aw);
+    m.poz = { id: r.id, day: r.day, right: r.right, xiuwei: xiuwei };
+    return { id: r.id, name: r.name, day: r.day, answers: [r.answer1, r.answer2, r.answer3], right: r.right, pic: r.pic, xiuwei: xiuwei };
+  }
+  function mjPozRes(S, i) { // 原版 WMijing2.dealRes
+    var m = mjEnsure(S), pz = m.poz; if (!pz) return { ok: false, msg: '没有破阵事件' };
+    var win = i === pz.right, txt, fail = null;
+    if (win) { S.base.xiuwei += pz.xiuwei; txt = '[耗时' + pz.day + '天]破阵成功，修为+' + pz.xiuwei; }
+    else { fail = 2; txt = '[耗时' + pz.day + '天]破阵失败，被传送至秘境外'; }
+    m.poz = null;
+    var r = mjEndEvent(S, txt, pz.day, fail);
+    return { ok: true, win: win, text: txt, day: pz.day, fail: fail, state: r.state, added: r.added };
+  }
+  function mjBoxRes(S) { // 原版 WMijing3.dealRes
+    var m = mjEnsure(S), mij = mjCur(S); if (!mij) return { ok: false, msg: '秘境数据缺失' };
+    var pool = D.mijBox[String(mij.grade)] || []; if (!pool.length) return { ok: false, msg: '没有宝箱数据' };
+    var d = U.rnd(1, 10000);
+    var row = pool.filter(function (r) { return r.rate1 <= d && d <= r.rate2; })[0] || pool[0];
+    var aw = String(row.award).split('|').map(Number), type = aw[0];
+    var val = ylRewardInfo(S, aw);
+    if (type !== 0) mjGrant(S, type, val);
+    var n = 1;
+    var text = '[耗时' + n + '天]开箱得到' + (type === 0 ? '' : mjItemText(S, type, val, true));
+    var r = mjEndEvent(S, text, n, null);
+    return { ok: true, text: text, day: n, type: type, val: val, state: r.state, added: r.added };
+  }
+  var MJ_PK_TITLE = ['遇怪', '老怪', '遭遇', '遇险'];
+  function mjPkInfo(S, type) { // 原版 WMijing4.init + updateUI
+    var m = mjEnsure(S), mij = mjCur(S); if (!mij) return null;
+    var pool = D.mijPk[mij.grade + '_' + type] || []; if (!pool.length) return null;
+    var pk = U.pick(pool);
+    var fits = (D.mijPkFit[pk.id] || []).map(function (f) {
+      return { id: f.id, type: f.type, name: f.name, day: f.day, rate: f.rate, award: f.award, content1: f.content1, content2: f.content2, power1: f.power1, power2: f.power2, curPower: f.type === 3 ? 0 : U.rnd(f.power1, f.power2) };
+    });
+    m.pk = { pkId: pk.id, type: type, fits: fits.map(function (f) { return { id: f.id, curPower: f.curPower }; }) };
+    return { pkId: pk.id, name: pk.name, title: MJ_PK_TITLE[type - 2] || '遇怪', fits: fits, power: m.power };
+  }
+  function mjPkRes(S, btnIdx) { // 原版 WMijing4.dealRes
+    var m = mjEnsure(S), pk = m.pk; if (!pk) return { ok: false, msg: '没有遭遇事件' };
+    var raw = (D.mijPkFit[pk.pkId] || [])[btnIdx], cached = pk.fits[btnIdx];
+    if (!raw || !cached) return { ok: false, msg: '没有该选项' };
+    var i = raw.day, fail = null;
+    if (raw.type === 1 || raw.type === 2) {
+      if (m.day + i > m.days) { i = m.days - m.day; fail = 3; }
+      if (m.power - cached.curPower < 0) fail = 4;
+      m.power -= cached.curPower;
+    } else if (raw.type === 3) {
+      if (100 * Math.random() > raw.rate) fail = 5;
+    }
+    var r = '[耗时' + i + '天]', val = null, type = 0;
+    if (fail) r += raw.content2;
+    else {
+      if (String(raw.award) !== '0' && String(raw.award) !== '') {
+        var o = String(raw.award).split('|').map(Number);
+        val = ylRewardInfo(S, o); type = Number(o[0]);
+        if (type !== 0) mjGrant(S, type, val);
+      }
+      r += val == null ? String(raw.content1) : String(raw.content1).replace('x%', mjItemText(S, type, val, false));
+    }
+    m.pk = null;
+    var res = mjEndEvent(S, r, raw.day, fail);
+    return { ok: true, text: r, fail: fail, day: raw.day, added: res.added, state: res.state, win: !fail, type: raw.type, val: val };
+  }
+  function mjFinish(S) { // 原版 WMijing.endMj：清空本次探索 + endAct(0)（移除 926、可能触发行动事件）；mjList 保留到月初
+    var m = mjEnsure(S);
+    m.state = 0; m.event = []; m.day = 0; m.days = 0; m.idx = 0; m.power = 0; m.pk = null; m.poz = null;
+    var a = mjAction();
+    if (a && S.actInfo.actList.indexOf(a.id) >= 0) S.actInfo.curAction = a;
+    endAct(S, 0);
+    return { ok: true };
+  }
+
   /* ---------------- 玩家公开快照（在线排行榜/擂台/拜访等公共数据的最小集合；格式见 docs/snapshot-format.md） ---------------- */
   function publicSnapshot(S, extra) {
     extra = extra || {};
@@ -1945,6 +2123,7 @@
     bfStart: bfStart, bfConfirm: bfConfirm, bfCancel: bfCancel, bfClose: bfClose, bfSetRole: bfSetRole, bfRefresh: bfRefresh, bfList: bfList, bfBtns: bfBtns, bfInfoOf: bfInfoOf, bfTxiChance: bfTxiChance, bfJsChance: bfJsChance, bfDo: bfDo, 
     pmhEnter: pmhEnter, pmhStage: pmhStage, pmhConfirm: pmhConfirm, pmhNext: pmhNext, pmhExit: pmhExit, pmhLuckyRate: pmhLuckyRate, pmhMax: pmhMax,BF_COST: BF_COST,
     ylBegin: ylBegin, ylCancel: ylCancel, ylInviteList: ylInviteList, ylInvite: ylInvite, ylOpen: ylOpen, ylMakeEvent: ylMakeEvent, ylPick: ylPick, ylSummary: ylSummary, ylEnd: ylEnd, ylRateRow: ylRateRow, ylEnsure: ylEnsure,
+    mjEnsure: mjEnsure, mjSetData: mjSetData, mjListInfo: mjListInfo, mjEnter: mjEnter, mjEventType: mjEventType, mjPozInfo: mjPozInfo, mjPozRes: mjPozRes, mjBoxRes: mjBoxRes, mjPkInfo: mjPkInfo, mjPkRes: mjPkRes, mjEndEvent: mjEndEvent, mjFinish: mjFinish, mjCur: mjCur, mjRow: mjRow,
     applyTufaChoice: applyTufaChoice, eventContent: eventContent, publicSnapshot: publicSnapshot,
     addGong: addGong, addLs: addLs, addLq: addLq, addCl: addCl, addDy: addDy,
     UNSUPPORTED: UNSUPPORTED

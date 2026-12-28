@@ -435,6 +435,7 @@
     if (a.form === 18) return startXddh(a);
     if (a.form === 19) return startBaifang(a);
     if (a.form === 9) return startYouli(a);
+    if (a.form === 11) return startMijing(a);
     if (a.form === 7 && S.pmhInfo && S.pmhInfo.state === 1) return startPaimaihang(a);
     if (E.UNSUPPORTED[a.form]) return msg('未复刻', '「' + E.UNSUPPORTED[a.form] + '」在原版依赖 NPC / 独立子系统，本次复刻未包含（点击不消耗天数）。');
     if (a.form === 5) return winLiandf1(a);
@@ -2455,6 +2456,169 @@
     return h;
   }
 
+  /* ================= 秘境：WMijing1（列表）/ WMijing（探索）/ WMijing2（破阵）/ WMijing3（开箱）/ WMijing4（遇怪） ================= */
+  function startMijing(a) {
+    E.mjEnsure(S);
+    if (S.mjInfo.state === 0) E.mjSetData(S);
+    save();
+    var h = S.mjInfo.state === 0 ? winMijing1(a) : winMijing(a);
+    refreshHall();
+    return h;
+  }
+  function winMijing1(a) {
+    var h = addLayer('WMijing1');
+    E.mjEnsure(S);
+    var content = h.find('WMijing1/node_rh/scr/view/content'); content.dataset.manual = '1';
+    content.style.left = '0px'; content.style.top = '0px'; content.style.height = '632px';
+    var view = h.find('WMijing1/node_rh/scr/view'); view.style.overflowY = 'auto'; view.style.overflowX = 'hidden';
+    var cards = Array.prototype.filter.call(content.children, function (c) { return c.classList && c.classList.contains('og-node'); }).slice(0, 6);
+    function render() {
+      var list = E.mjListInfo(S);
+      cards.forEach(function (card, i) {
+        var info = list[i];
+        if (!info) { card.style.display = 'none'; return; }
+        card.style.display = '';
+        card.style.position = 'absolute'; card.style.left = ((i % 3) * 206) + 'px'; card.style.top = (Math.floor(i / 3) * 316) + 'px'; card.style.bottom = 'auto'; card.style.right = 'auto';
+        var row = info.row;
+        setRich(qp(card, 'node_gf/label_name'), itemStr(row.name, row.grade));
+        var st = D.states[row.min_state - 1] || D.states[0];
+        setRich(qp(card, 'node_gf/label_des'), itemStr(st.name, row.grade) + '及以上境界可进入');
+        setLabel(qp(card, 'node_gf/label_day'), '进入' + row.days + '天后关闭');
+        var btn = qp(card, 'btn_jr'), lr = qp(card, 'btn_jr/label_jr');
+        setLabel(lr, info.disp === 1 ? '已探索' : '进入');
+        btn.style.opacity = info.canEnter ? 1 : 0.45;
+        btn.style.pointerEvents = info.canEnter ? 'auto' : 'none';
+        btn.style.cursor = info.canEnter ? 'pointer' : 'default';
+        btn.onclick = function () {
+          if (!info.canEnter) return;
+          var r = E.mjEnter(S, info.idx); if (!r.ok) return msg('提示', r.msg);
+          save(); removeLayer(h); winMijing(a); refreshHall();
+        };
+      });
+      content.style.height = Math.max(632, Math.ceil(Math.min(list.length, 6) / 3) * 316) + 'px';
+      relayout(h);
+    }
+    h.on('btn_exit', function () { removeLayer(h); refreshHall(); });
+    render();
+    return h;
+  }
+  function winMijing(a) {
+    var h = addLayer('WMijing');
+    E.mjEnsure(S); save();
+    var tplNode = h.find('WMijing/label_clone'); var tplLabel = tplNode.cloneNode(true); tplNode.style.display = 'none';
+    var desHost = h.find('WMijing/node_des/label_des/scr/view/content'); desHost.dataset.manual = '1';
+    desHost.style.left = '0px'; desHost.style.top = '0px'; desHost.style.width = '600px';
+    var desView = h.find('WMijing/node_des/label_des/scr/view'); desView.style.overflowY = 'auto'; desView.style.overflowX = 'hidden';
+    function scrollEnd() { try { desView.scrollTop = desView.scrollHeight; } catch (e) { } }
+    var titlePaths = { 2: 'label_title2', 3: 'label_title3', 4: 'label_title4', 5: 'label_title5' };
+    function render() {
+      var mm = E.mjEnsure(S);
+      desHost.innerHTML = '';
+      var y = 0, sc = 1; try { sc = (h.stage.getBoundingClientRect().width / 750) || 1; } catch (e) { }
+      mm.event.forEach(function (ev) {
+        var l = tplLabel.cloneNode(true); l.style.display = ''; l.style.position = 'absolute'; l.style.left = '0px'; l.style.top = y + 'px'; l.style.bottom = 'auto';
+        desHost.appendChild(l);
+        setRich(l, ev[0] || '');
+        var vis = l.querySelector('.og-richtext') || l.querySelector('.og-label');
+        var sp = vis ? (vis._textSpan || vis.querySelector('span') || vis) : null;
+        var th = sp ? (sp.getBoundingClientRect().height / sc) : 28;
+        var lh = Math.max(30, Math.ceil(th) + 4);
+        l.style.height = lh + 'px'; if (vis) vis.style.height = lh + 'px'; y += lh + 6;
+      });
+      desHost.style.height = Math.max(256, y) + 'px';
+      setLabel(h.find('WMijing/node_day/label_day'), '本次秘境探索已进行' + mm.day + '/' + mm.days + '天');
+      [2, 3, 4, 5].forEach(function (k) { var el = h.find('WMijing/' + titlePaths[k]); if (el) el.style.display = (mm.state === k) ? '' : 'none'; });
+      var done = mm.state >= 2;
+      var bc = h.find('WMijing/btn_confirm');
+      bc.style.opacity = done ? 1 : 0.45; bc.style.pointerEvents = done ? 'auto' : 'none'; bc.style.cursor = done ? 'pointer' : 'default';
+      relayout(h);
+      scrollEnd();
+    }
+    function openDir() {
+      var mm = E.mjEnsure(S);
+      if (mm.state >= 2) { if (mm.state === 4) msg('提示', '本次战力已消耗完毕，请点击「完成」退出秘境'); return; }
+      var type = E.mjEventType(S);
+      if (type === 1) winMijing2(a, render);
+      else if (type === 6) winMijing3(a, render);
+      else winMijing4(a, type, render);
+    }
+    [1, 2, 3, 4].forEach(function (k) {
+      var btn = h.find('WMijing/node_dir/' + k);
+      btn.style.cursor = 'pointer';
+      btn.addEventListener('click', openDir);
+    });
+    h.on('WMijing/btn_confirm', function () {
+      if (E.mjEnsure(S).state < 2) return;
+      E.mjFinish(S); save(); removeLayer(h); refreshHall();
+    });
+    render();
+    return h;
+  }
+  function winMijing2(a, onClose) {
+    var pz = E.mjPozInfo(S);
+    if (!pz) { msg('提示', '没有破阵事件'); return null; }
+    var h = addLayer('WMijing2');
+    setSpriteSrc(h.find('WMijing2/icon'), 'icon', pz.pic);
+    [1, 2, 3].forEach(function (k) {
+      var btn = h.find('WMijing2/btn_confirm' + k);
+      var lab = q(btn, 'Label'); if (lab) setLabel(lab, pz.answers[k - 1]);
+      btn.style.cursor = 'pointer';
+      btn.addEventListener('click', function () {
+        var r = E.mjPozRes(S, k); if (!r.ok) return msg('提示', r.msg);
+        save(); removeLayer(h); if (onClose) onClose(); refreshHall();
+      });
+    });
+    relayout(h);
+    return h;
+  }
+  function winMijing3(a, onClose) {
+    var h = addLayer('WMijing3');
+    ['btn_confirm1', 'btn_confirm2'].forEach(function (nm) {
+      var btn = h.find('WMijing3/' + nm);
+      btn.style.cursor = 'pointer';
+      btn.addEventListener('click', function () {
+        var r = E.mjBoxRes(S); if (!r.ok) return msg('提示', r.msg);
+        save(); removeLayer(h); if (onClose) onClose(); refreshHall();
+      });
+    });
+    relayout(h);
+    return h;
+  }
+  function winMijing4(a, type, onClose) {
+    var pk = E.mjPkInfo(S, type);
+    if (!pk) { msg('提示', '没有遭遇事件'); return null; }
+    var h = addLayer('WMijing4');
+    setLabel(h.find('WMijing4/label_title'), pk.title);
+    setLabel(h.find('WMijing4/label_event/label_event'), pk.name);
+    var rateEl = h.find('WMijing4/label_rate'); rateEl.style.display = 'none';
+    var lay = h.find('WMijing4/lay_event');
+    var rows = Array.prototype.filter.call(lay.children, function (c) { return c.classList && c.classList.contains('og-node'); });
+    rows.forEach(function (r) { r.style.display = 'none'; });
+    if (rows[0]) { rows[0].style.display = ''; var pw = qp(rows[0], 'label_power'); if (pw) setLabel(pw, showVal(pk.power)); }
+    var rowIdx = 1;
+    pk.fits.forEach(function (fit) {
+      if (fit.type === 3) { rateEl.style.display = ''; setLabel(rateEl, '成功率 ' + fit.rate + '%'); }
+      else {
+        var r = rows[rowIdx++]; if (!r) return;
+        r.style.display = '';
+        setLabel(qp(r, 'label_cur'), fit.name + '需消耗战力');
+        setLabel(qp(r, 'label_power'), showVal(fit.curPower));
+      }
+    });
+    [1, 2].forEach(function (k) {
+      var btn = h.find('WMijing4/btn_confirm' + k), fit = pk.fits[k - 1];
+      if (!fit) { btn.style.display = 'none'; return; }
+      btn.style.display = ''; btn.style.cursor = 'pointer';
+      var lab = q(btn, 'Label'); if (lab) setLabel(lab, fit.name);
+      btn.addEventListener('click', function () {
+        var r = E.mjPkRes(S, k - 1); if (!r.ok) return msg('提示', r.msg);
+        save(); removeLayer(h); if (onClose) onClose(); refreshHall();
+      });
+    });
+    relayout(h);
+    return h;
+  }
+
   /* ---------------- 窗口注册表 ---------------- */
   var WINS = { WXinxi: winXinxi, WGongfa: winGongfa, WLingshou: function () { winBagList('ls'); }, WLingqi: function () { winBagList('lq'); }, WDanyao: winDanyao, WChuwj: winChuwj, WZongmen: winZongmen, WHurt: winHurt, WJiaowang: winJiaowang };
 
@@ -2596,6 +2760,30 @@
         }
         if (S.ylInfo.state === 2) { S.ylInfo.state = 1; S.ylInfo.pending = E.ylMakeEvent(S); }
         return winYouli(ya);
+      }
+      if (kind === 'Mijing1' || kind === 'Mijing' || kind === 'Mijing2' || kind === 'Mijing3' || kind === 'Mijing4' || kind === 'MijingDone') {
+        L.slice().forEach(function (x) { if (/^WMijing/.test(x.name)) removeLayer(x); });
+        var ma = D.actions.filter(function (x) { return x.id === 926; })[0];
+        S.actInfo.totalDays = 30; S.actInfo.curAction = ma;
+        if (S.actInfo.actList.indexOf(926) < 0) S.actInfo.actList.push(926);
+        S.base.state = Math.max(S.base.state || 1, 13);
+        S.mjInfo = { mjList: [], state: 0, event: [], day: 0, days: 0, idx: 0, power: 0, pk: null, poz: null };
+        if (kind === 'Mijing1') {
+          E.mjSetData(S);
+          if (S.mjInfo.mjList[1]) S.mjInfo.mjList[1].state = 1;
+          return winMijing1(ma);
+        }
+        var mrow = E.mjRow(70013) || D.mij[0];
+        S.mjInfo.mjList = [{ id: mrow.id, state: 1 }];
+        S.mjInfo.idx = 0; S.mjInfo.state = 1; S.mjInfo.days = mrow.days; S.mjInfo.day = 3; S.mjInfo.power = E.power(S);
+        S.mjInfo.event = [['[耗时2天]开箱得到5灵石', null], ['[耗时1天]破阵成功，修为+120', null]];
+        if (kind === 'MijingDone') { S.mjInfo.state = 3; S.mjInfo.day = mrow.days; }
+        var mh = winMijing(ma);
+        var mReopen = function () { removeLayer(mh); winMijing(ma); refreshHall(); };
+        if (kind === 'Mijing2') return winMijing2(ma, mReopen);
+        if (kind === 'Mijing3') return winMijing3(ma, mReopen);
+        if (kind === 'Mijing4') return winMijing4(ma, 2, mReopen);
+        return mh;
       }
       if (kind === 'Tufa') {
         if (!S.role.list.length) E.initNewRole(S, 1, 1, S.zm.zmid);

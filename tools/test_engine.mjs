@@ -675,4 +675,107 @@ console.log(`24个月模拟: 境界=${D.states[S5.base.state - 1].name} 战力=$
   console.log('游历 OK：同伴邀请/事件奖励/意外结束/满 15 天结束/汇总正常');
 }
 
+// ===== 秘境：列表 / 进入 / 破阵 / 开箱 / 遭遇 / 结束 =====
+{
+  const SM = E.newState(); E.confirmCandidate(SM, E.rollCandidates(SM)[0], { linggen: 1101, modOn: false });
+  SM.base.state = 13; SM.actInfo.totalDays = 30; SM.actInfo.actList = [926]; SM.actInfo.curAction = null;
+  E.mjSetData(SM);
+  assert.ok(SM.mjInfo.mjList.length >= 1 && SM.mjInfo.mjList.length <= 6, '秘境列表 1~6 个');
+  const infos = E.mjListInfo(SM);
+  assert.ok(infos.length === SM.mjInfo.mjList.length && infos[0].canEnter, '首个秘境可进入');
+  assert.ok(infos[0].row.min_state <= SM.base.state, '首个秘境境界不高于玩家（其余可含高阶并显示不可进）');
+  SM.mjInfo.mjList.push({ id: 70027, state: 0 });
+  const hi = SM.mjInfo.mjList.length - 1;
+  assert.equal(E.mjListInfo(SM)[hi].disp, 2, '境界不足显示不可进');
+  assert.equal(E.mjEnter(SM, hi).ok, false, '境界不足不能进入');
+  SM.mjInfo.mjList.pop();
+  const er = E.mjEnter(SM, 0);
+  assert.ok(er.ok && SM.mjInfo.state === 1 && SM.mjInfo.days === er.days && SM.mjInfo.power === E.power(SM), '进入秘境设置天数/战力');
+  assert.equal(SM.actInfo.curAction.id, 926, '进入秘境设为当前行动');
+  assert.equal(SM.actInfo.totalDays, 30, '进入秘境不扣天');
+  for (let i = 0; i < 60; i++) { const t = E.mjEventType(SM); assert.ok(t >= 1 && t <= 6, '事件类型 1..6'); }
+  // 破阵：正确 → 修为+、推进 day 天
+  let pz = E.mjPozInfo(SM); assert.ok(pz && pz.answers.length === 3 && pz.right >= 1 && pz.right <= 3, '破阵题目有效');
+  const xw0 = SM.base.xiuwei, td0 = SM.actInfo.totalDays, day0 = SM.mjInfo.day;
+  const pr = E.mjPozRes(SM, pz.right);
+  assert.ok(pr.ok && pr.win && SM.base.xiuwei === xw0 + pz.xiuwei && SM.mjInfo.day === day0 + pz.day && SM.actInfo.totalDays === td0 - pz.day, '破阵成功加修为推进天数');
+  assert.ok(pr.text.includes('破阵成功') && SM.mjInfo.event.length === 1, '破阵成功文案入历史');
+  // 破阵：错误 → state=2 被传送
+  pz = E.mjPozInfo(SM);
+  E.mjPozRes(SM, pz.right === 1 ? 2 : 1);
+  assert.equal(SM.mjInfo.state, 2, '破阵失败被传送(state=2)');
+  // 开箱：耗时 1 天并发奖
+  SM.mjInfo.state = 1; SM.mjInfo.day = 0; SM.mjInfo.days = 15; SM.mjInfo.event = []; SM.mjInfo.power = 1000; SM.actInfo.totalDays = 30;
+  const bx = E.mjBoxRes(SM);
+  assert.ok(bx.ok && bx.day === 1 && SM.mjInfo.day === 1 && SM.actInfo.totalDays === 29, '开箱耗时 1 天');
+  assert.ok(bx.text.startsWith('[耗时1天]开箱得到') && bx.text.length > '[耗时1天]开箱得到'.length, '开箱文案带奖励');
+  // 遭遇：遇怪 type=2，2 个选项；成功加奖/推进、类型 3 用随机控制成功/失败
+  SM.mjInfo.state = 1; SM.mjInfo.day = 0; SM.mjInfo.days = 50; SM.mjInfo.event = []; SM.actInfo.totalDays = 30;
+  let pk = E.mjPkInfo(SM, 2);
+  assert.ok(pk && pk.title === '遇怪' && pk.fits.length === 2, '遇怪 2 个选项');
+  assert.ok(pk.fits.every((f) => f.type === 3 || (f.name && f.content1 && f.curPower >= Math.min(f.power1, f.power2) && f.curPower <= Math.max(f.power1, f.power2))), '选项战力在区间内');
+  // 只消耗战力的选项（type 1/2）必成功：强制 power 足够大
+  SM.mjInfo.power = 9999999;
+  let idx12 = pk.fits.findIndex((f) => f.type !== 3);
+  if (idx12 >= 0) {
+    const r = E.mjPkRes(SM, idx12);
+    assert.ok(r.ok && r.win && r.fail === null && r.text.startsWith('[耗时') && SM.mjInfo.event.length === 1, '遇怪成功写入历史');
+  }
+  // 带 type=3（逃跑/成功率）的遭遇：失败 fail=5/state=5，成功 fail=null
+  let ok3 = false, ok4 = false;
+  for (let k = 0; k < 30 && !(ok3 && ok4); k++) {
+    for (let ty = 2; ty <= 5 && !(ok3 && ok4); ty++) {
+      const inf = withRandom((k * 3571 % 9999) / 10000, () => E.mjPkInfo(SM, ty));
+      const j = inf && inf.fits.findIndex((f) => f.type === 3);
+      if (j < 0) continue;
+      if (!ok3) {
+        SM.mjInfo.state = 1; SM.mjInfo.day = 0; SM.mjInfo.days = 50; SM.mjInfo.event = []; SM.actInfo.totalDays = 30;
+        const r3 = withRandom(0.999, () => E.mjPkRes(SM, j));
+        assert.equal(r3.fail, 5, '成功率选项失败 fail=5'); assert.equal(SM.mjInfo.state, 5, '逃跑失败 state=5'); ok3 = true;
+      }
+      if (!ok4) {
+        const inf2 = withRandom((k * 3571 % 9999) / 10000, () => E.mjPkInfo(SM, ty));
+        const j2 = inf2.fits.findIndex((f) => f.type === 3);
+        SM.mjInfo.state = 1; SM.mjInfo.day = 0; SM.mjInfo.days = 50; SM.mjInfo.event = []; SM.actInfo.totalDays = 30;
+        const r4 = withRandom(0, () => E.mjPkRes(SM, j2));
+        assert.ok(r4.ok && r4.win && r4.fail === null, '成功率选项成功'); ok4 = true;
+      }
+    }
+  }
+  assert.ok(ok3 && ok4, '存在带成功率选项的遭遇并已测成功/失败分支');
+  // 战力不足 fail=4
+  let ok5 = false;
+  for (let k = 0; k < 40 && !ok5; k++) {
+    for (let ty = 2; ty <= 5 && !ok5; ty++) {
+      SM.mjInfo.state = 1; SM.mjInfo.day = 0; SM.mjInfo.days = 50; SM.mjInfo.event = []; SM.actInfo.totalDays = 30; SM.mjInfo.power = 0;
+      const inf = withRandom((k * 1237 % 9999) / 10000, () => E.mjPkInfo(SM, ty));
+      const j = inf && inf.fits.findIndex((f) => f.type !== 3 && f.curPower > 0);
+      if (j >= 0) { const r5 = E.mjPkRes(SM, j); assert.equal(r5.fail, 4, '战力不足 fail=4'); assert.equal(SM.mjInfo.state, 4, '战力耗尽 state=4'); ok5 = true; }
+    }
+  }
+  // 天数上限 → state=3
+  SM.mjInfo.state = 1; SM.mjInfo.day = SM.mjInfo.days - 1; SM.mjInfo.event = []; SM.actInfo.totalDays = 30; SM.mjInfo.power = 9999999;
+  let ok6 = false;
+  for (let k = 0; k < 40 && !ok6; k++) {
+    const inf = withRandom((k * 4099 % 9999) / 10000, () => E.mjPkInfo(SM, 2));
+    const j = inf && inf.fits.findIndex((f) => f.type !== 3);
+    if (j >= 0) { SM.mjInfo.state = 1; SM.mjInfo.day = SM.mjInfo.days - 1; SM.actInfo.totalDays = 30; SM.mjInfo.power = 9999999; E.mjPkRes(SM, j); assert.equal(SM.mjInfo.state, 3, '探索天数耗尽 state=3'); assert.equal(SM.mjInfo.day, SM.mjInfo.days, '探索天数封顶'); ok6 = true; }
+  }
+  assert.ok(ok6, '遭遇可触发天数耗尽');
+  // 结束秘境：重置、移除 926、不额外扣天、保留 mjList
+  const listLen = SM.mjInfo.mjList.length; SM.actInfo.totalDays = 10;
+  E.mjFinish(SM);
+  assert.ok(SM.mjInfo.state === 0 && SM.mjInfo.event.length === 0 && SM.mjInfo.day === 0 && SM.mjInfo.days === 0, '完成秘境重置探索状态');
+  assert.equal(SM.mjInfo.mjList.length, listLen, '秘境列表保留到月初');
+  assert.ok(!SM.actInfo.actList.includes(926) && SM.actInfo.totalDays === 10 && SM.actInfo.curAction === null, '完成秘境移除 926 且不扣天');
+  SM.mjInfo.state = 1; SM.mjInfo.day = 3; E.rollActions(SM);
+  assert.equal(SM.mjInfo.state, 0, '新月份 rollActions 重置秘境状态');
+  assert.equal(SM.mjInfo.mjList.length, 0, '新月份重置秘境列表');
+  // 行动池：开放月（第 20 月起）可出现 926
+  let has11 = false; const SP = E.newState(); E.confirmCandidate(SP, E.rollCandidates(SP)[0], { linggen: 1101, modOn: false });
+  for (let m = 0; m < 60; m++) { SP.base.gameTime++; E.rollActions(SP); if (SP.actInfo.actList.includes(926)) { has11 = true; break; } }
+  assert.ok(has11, '行动池在解锁后可出现秘境(926)');
+  console.log('秘境 OK：列表/破阵/开箱/遭遇/失败分支/完成与重置正常');
+}
+
 console.log('\n全部引擎自检通过 ✔');

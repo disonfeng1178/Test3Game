@@ -132,6 +132,17 @@ for (const k in D.lucky) D.lucky[k] = D.lucky[k].map((r) => ({ lucky1: r.lucky1,
 D.youl = groupBy(rows('youl'), (r) => r.type);
 for (const k in D.youl) D.youl[k] = D.youl[k].map((r) => ({ id: r.id, type: r.type, form: r.form, is_sex: r.is_sex, state1: r.state1, state2: r.state2, day: r.day, content: r.content, shou_id: r.shou_id, is_end: r.is_end, award: r.award, jiaow_content: r.jiaow_content }));
 D.youlRate = rows('youl_rate').map((r) => ({ id: r.id, type: r.type, form: r.form, min_day: r.min_day, rate1: r.rate1, rate2: r.rate2, pic: r.pic }));
+// 秘境（mij 27 行；type 6 行；poz/pk_fit/box 按品阶等分组；pk 按 grade_type 分组）
+D.mij = rows('mij').map((r) => ({ id: r.id, name: r.name, grade: r.grade, min_state: r.min_state, days: r.days, rate: r.rate }));
+D.mijType = rows('mij_type').map((r) => ({ id: r.id, type: r.type, name: r.name, rate1: r.rate1, rate2: r.rate2 }));
+D.mijPoz = groupBy(rows('mij_poz'), (r) => r.mij_grade);
+for (const k in D.mijPoz) D.mijPoz[k] = D.mijPoz[k].map((r) => ({ id: r.id, mij_grade: r.mij_grade, name: r.name, day: r.day, answer1: r.answer1, answer2: r.answer2, answer3: r.answer3, right: r.right, pic: r.pic, award: r.award }));
+D.mijPk = groupBy(rows('mij_pk'), (r) => r.mij_grade + '_' + r.type);
+for (const k in D.mijPk) D.mijPk[k] = D.mijPk[k].map((r) => ({ id: r.id, mij_grade: r.mij_grade, name: r.name, type: r.type }));
+D.mijPkFit = groupBy(rows('mij_pk_fit'), (r) => r.pk_id);
+for (const k in D.mijPkFit) D.mijPkFit[k] = D.mijPkFit[k].map((r) => ({ id: r.id, pk_id: r.pk_id, type: r.type, name: r.name, power1: r.power1, power2: r.power2, day: r.day, rate: r.rate, award: r.award, content1: r.content1, content2: r.content2 }));
+D.mijBox = groupBy(rows('mij_box'), (r) => r.mij_grade);
+for (const k in D.mijBox) D.mijBox[k] = D.mijBox[k].map((r) => ({ id: r.id, mij_grade: r.mij_grade, award: r.award, rate1: r.rate1, rate2: r.rate2 }));
 
 const js = '// 自动生成: node tools/build_data.mjs (数据来源 tools/source/tables.json)\nwindow.GAME_DATA = ' + JSON.stringify(D) + ';\n';
 writeFileSync(join(here, '../data.js'), js);

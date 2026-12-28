@@ -377,6 +377,21 @@ try {
   await click('btn_confirm'); await sleep(300); await audit('77-youli4'); await shot('77-youli4');
   await click('btn_over'); await sleep(300); await audit('78-youli-after'); await shot('78-youli-after');
 
+  // ===== 秘境：列表 / 进入 / 破阵 / 开箱 / 遇怪 / 完成 =====
+  await openAudit('Mijing1'); await audit('79-mijing1'); await shot('79-mijing1');
+  const jrClicked = await ev(`(function(){ var h=window.__og.layers().slice(-1)[0]; var els=h.root.querySelectorAll('[data-path$="/btn_jr"]'); for (var i=0;i<els.length;i++){ var e=els[i]; if (e.offsetParent!==null){ e.click(); return 'ok'; } } return 'none'; })()`);
+  if (jrClicked !== 'ok') console.log('WARN: 秘境无可用进入按钮:', jrClicked);
+  await sleep(260); await audit('79b-mijing-enter'); await shot('79b-mijing-enter');
+  await openAudit('Mijing'); await audit('80-mijing'); await shot('80-mijing');
+  await openAudit('Mijing2'); await audit('81-mijing2'); await shot('81-mijing2');
+  await click('btn_confirm1'); await sleep(300); await audit('82-mijing-after-poz'); await shot('82-mijing-after-poz');
+  await openAudit('Mijing3'); await audit('83-mijing3'); await shot('83-mijing3');
+  await click('btn_confirm1'); await sleep(300); await audit('84-mijing-after-box'); await shot('84-mijing-after-box');
+  await openAudit('Mijing4'); await audit('85-mijing4'); await shot('85-mijing4');
+  await click('btn_confirm1'); await sleep(300); await audit('86-mijing-after-pk'); await shot('86-mijing-after-pk');
+  await openAudit('MijingDone'); await audit('87-mijing-done'); await shot('87-mijing-done');
+  await click('btn_confirm'); await sleep(300); await audit('88-mijing-after'); await shot('88-mijing-after');
+
   // 输出报告
   let total = 0;
   for (const tag in report) {
