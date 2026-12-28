@@ -53,6 +53,9 @@ try {
   const st = await ev(`(function(){ var S=window.__og.state(); return JSON.stringify(S && {mz:S.base.mz, state:S.base.state, days:S.actInfo.totalDays, acts:S.actInfo.actList, mod:S.mod.on}); })()`);
   console.log('hall state:', st, 'layers:', await ev(`JSON.stringify(window.__og.layers().map(function(h){return h.name;}))`));
   // 点击练功房卡片：找到卡片（label_name 文本为 练功房）并点击
+  // 行动结束可能随机弹 WXinjiaow（交往事件）：若顶层是它则点掉并计数
+  const jwCount = { n: 0 };
+  const dismissJw = async () => { for (let i = 0; i < 3; i++) { const top = await ev(`(function(){var L=window.__og.layers(); return L.length ? L[L.length-1].name : '';})()`); if (top !== 'WXinjiaow') break; jwCount.n++; await click('btn_exit'); await sleep(90); } };
   const clickCard = async (name) => ev(`(function(){ var hs=window.__og.layers(); var h=hs[hs.length-1]; var content=h.find('node_top/node_action_select/New ScrollView/view/content'); var cards=content.children; for (var i=0;i<cards.length;i++){ var nm=cards[i].querySelector('[data-name="label_name"]'); if(nm && nm.innerText.trim()===${JSON.stringify(name)}){ cards[i].click(); return 'clicked'; } } return 'notfound '+cards.length; })()`);
   console.log('click 练功房:', await clickCard('练功房'));
   await sleep(250); await shot('04-usedays');
@@ -65,6 +68,7 @@ try {
   await shot('05b-liangf-reward');
   console.log('liangf reward:', await ev(`(function(){ var h=window.__og.layers().slice(-1)[0]; return h.root.innerText.replace(/\\s+/g,' ').slice(-60); })()`));
   await click('lay_btn/btn_confirm'); await sleep(220);
+  await dismissJw();
   console.log('after liangf:', await ev(`(function(){ var S=window.__og.state(); return JSON.stringify({days:S.actInfo.totalDays, xw:S.base.xiuwei, layers: window.__og.layers().map(function(h){return h.name;})}); })()`));
   await shot('06-hall-after');
 
@@ -76,6 +80,7 @@ try {
   await shot('08b-cangjg-reward');
   console.log('cangjg window:', await ev(`(function(){var h=window.__og.layers().slice(-1)[0]; return h.name + ' | ' + h.root.innerText.replace(/\\s+/g,' ').slice(0,140);})()`));
   await click('btn_confirm'); await sleep(200);
+  await dismissJw();
 
   // 储物戒 → 功法（WGongfa）：未修炼列表 → 修炼
   await click('node_down/lay_btn/btn_xx', 0); await sleep(250); await shot('09-xinxi');
@@ -98,6 +103,7 @@ try {
   await click('node_info/node_pj/btn_pj'); await sleep(250); await shot('14-pojing');
   await click('btn_confirm'); await sleep(300); await shot('15-pojing-result');
   console.log('break result:', await ev(`(function(){ var S=window.__og.state(); return JSON.stringify({state:S.base.state, xw:S.base.xiuwei, layers: window.__og.layers().map(function(h){return h.name;})}); })()`));
+  console.log('random jw popups dismissed:', jwCount.n);
   console.log('errors:', JSON.stringify(errors), 'js errs:', await ev(`JSON.stringify(window.__errs||[])`));
 } catch (e) {
   console.error('FLOW FAILED:', e.message);

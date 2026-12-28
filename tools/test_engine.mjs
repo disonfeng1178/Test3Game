@@ -304,4 +304,39 @@ assert.ok(S5.mod.points > 0, 'mod points gained: ' + S5.mod.points);
 assert.ok(S5.gf.list.length >= 1);
 console.log(`24个月模拟: 境界=${D.states[S5.base.state - 1].name} 战力=${E.power(S5)} 悟道点=${S5.mod.points} 功法=${S5.gf.list.length} 灵兽=${S5.ls.list.length} 灵器=${S5.lq.list.length} 丹药=${Object.keys(S5.dy).length}`);
 
+// ===== NPC / 交情 / 随机事件 / 月事件 / 公开快照 =====
+{
+  const SN = E.newState(); E.confirmCandidate(SN, E.rollCandidates(SN)[0], { linggen: 1101, modOn: false });
+  const rid = E.initNewRole(SN, 1, 1, SN.zm.zmid);
+  assert.ok(rid && SN.role.obj[rid], '同门 NPC 生成');
+  const role = SN.role.obj[rid];
+  assert.ok(role.mz && role.power > 0 && role.linggen >= 1101 && role.zmpos === 1);
+  E.setRoleProp(SN, rid, 'jq', 5000); assert.equal(role.jq, 999, '交情上限 999');
+  E.setRoleProp(SN, rid, 'jq', -5000); assert.equal(role.jq, -999, '交情下限 -999');
+  assert.equal(E.roleJqName(120).name, '牵挂'); assert.equal(E.roleJqName(-999).name, '恨之入骨');
+  // 强制触发行动事件（Math.random=0 → 100*rand < rate 且抽到第一个候选）
+  Math.random = () => 0;
+  SN.actInfo.actList = [902]; SN.actInfo.totalDays = 30; SN.actInfo.pending = null; SN.actInfo.curAction = null;
+  E.startAction(SN, 902, { days: 1 });
+  Math.random = realRandom;
+  assert.ok(SN.pendingJw && SN.pendingJw.roleId && SN.pendingJw.text, '行动结束触发交往事件');
+  assert.ok(SN.role.obj[SN.pendingJw.roleId].jw.length >= 1, '交往历史写入角色 jw');
+  assert.ok(SN.pendingJw.text.indexOf('交情') >= 0, '事件文本含交情变化: ' + SN.pendingJw.text);
+  // 突发事件来信与回信
+  const tid = Number(Object.keys(D.tfsjXz)[0]);
+  const jqBefore = SN.role.obj[rid].jq, jwBefore = SN.role.obj[rid].jw.length;
+  SN.tfData = { roleId: rid, table: { id: tid, content: 'q%捎来书信，交情k%' }, delta: 5 };
+  const tr = E.applyTufaChoice(SN, 1);
+  assert.ok(tr && tr.text, '回信结果文本');
+  assert.ok(SN.role.obj[rid].jq !== jqBefore, '回信改变交情');
+  assert.equal(SN.role.obj[rid].jw.length, jwBefore + 1, '回信追加一条交往历史');
+  // 公开快照
+  const snap = E.publicSnapshot(SN, { nickname: '测试道友', uid: 'u1' });
+  assert.equal(snap.schema, 'xxrs.snapshot/1'); assert.equal(snap.uid, 'u1'); assert.equal(snap.nickname, '测试道友');
+  assert.ok(snap.realm.id >= 1 && snap.power > 0 && snap.linggen.id === 1101 && snap.sect.name);
+  assert.ok(Array.isArray(snap.loadout.gong) && Array.isArray(snap.loadout.shou) && Array.isArray(snap.loadout.lingqi));
+  assert.doesNotThrow(() => JSON.stringify(snap));
+  console.log('NPC/交情/事件/月事件/快照 OK；样例事件:', SN.pendingJw.text.replace(/<[^>]+>/g, '').slice(0, 46), '| 回信:', tr.text.replace(/<[^>]+>/g, '').slice(0, 40));
+}
+
 console.log('\n全部引擎自检通过 ✔');

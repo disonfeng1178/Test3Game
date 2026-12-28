@@ -23,6 +23,16 @@ async function ev(expr) {
 async function shot(name) { const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(SHOT, name + '.png'), Buffer.from(r.data, 'base64')); }
 const trace = [];
 async function click(rel) {
+  // 随机弹出的交往事件弹窗（WXinjiaow）会挡住后续点击：非显式关闭它时自动点掉
+  if (rel !== 'btn_exit') {
+    for (let i = 0; i < 3; i++) {
+      const top = await ev(`(function(){var L=window.__og.layers(); return L.length ? L[L.length-1].name : '';})()`);
+      if (top !== 'WXinjiaow') break;
+      trace.push('auto-dismiss:WXinjiaow');
+      await ev(`(function(){ var h=window.__og.layers().slice(-1)[0]; var el=h.find('btn_exit'); if(el) el.click(); return 1; })()`);
+      await sleep(90);
+    }
+  }
   trace.push('click:' + rel); if (trace.length > 8) trace.shift();
   const r = await ev(`(function(){ var hs = window.__og.layers(); var h = hs[hs.length-1]; var els = h.root.querySelectorAll('[data-path]'); var suf = '/' + ${JSON.stringify(rel)}; for (var i=0;i<els.length;i++){ if (els[i].dataset.path === h.name + '/' + ${JSON.stringify(rel)} || els[i].dataset.path.endsWith(suf)) { els[i].click(); return 'ok'; } } return 'MISSING'; })()`);
   if (r !== 'ok') throw new Error('click ' + rel + ': ' + r);
@@ -198,8 +208,11 @@ try {
   await click('node_top/node_power/lay_power/btn_hurt'); await sleep(260); await audit('28-hurt'); await shot('28-hurt');
   await click('btn_over'); await sleep(150);
 
+  // 行动结束后可能随机弹出 WXinjiaow（交往事件），先审一遍再关掉，避免挡住后续点击
+  const dismissJw = async () => { for (let i = 0; i < 4; i++) { const top = await ev(`(function(){var L=window.__og.layers(); return L.length ? L[L.length-1].name : '';})()`); if (top !== 'WXinjiaow') break; await audit('jw-' + i); await click('btn_exit'); await sleep(90); } };
+  await dismissJw();
   // ===== 各行动专属窗口（用审计钩子以引擎副本生成真实结果后打开） =====
-  const openAudit = async (kind) => { const r = await ev(`(function(){ var h=window.__og.auditOpen(${JSON.stringify(kind)}); return h ? h.name : 'null'; })()`); await sleep(200); return r; };
+  const openAudit = async (kind) => { await dismissJw(); const r = await ev(`(function(){ var h=window.__og.auditOpen(${JSON.stringify(kind)}); return h ? h.name : 'null'; })()`); await sleep(200); return r; };
   const layersNow = async () => await ev(`JSON.stringify(window.__og.layers().map(function(h){return h.name;}))`);
   // 地点探索：事件步进 → 发现灵兽 → 捕捉 / 击杀结果面板
   let r = await openAudit('WLocal'); await audit('30-local-events'); await shot('30-local-events');
@@ -259,6 +272,22 @@ try {
   await click('node_btn/btn_rh'); await sleep(150); await click('node_rh/btn_add_all'); await sleep(120); await click('node_rh/btn_rh'); await sleep(220);
   await audit('41-fuse-lingqi'); await shot('41-fuse-lingqi'); await click('btn_exit'); await sleep(120);
   await click('btn_exit'); await sleep(150);
+
+  // NPC：交往 / 新交往弹窗 / 突发事件信件
+  await ev(`(function(){ window.__og.layers().slice().forEach(function(){}); return 1; })()`);
+  await openAudit('Jiaowang'); await audit('42-jiaowang'); await shot('42-jiaowang');
+  await click('node_btn/btn_sj'); await sleep(120); await audit('42b-jiaowang-sj'); await shot('42b-jiaowang-sj');
+  await click('node_btn/btn_jb'); await sleep(120); await audit('42c-jiaowang-jb');
+  await click('node_btn/btn_yl'); await sleep(120); await audit('42c2-jiaowang-yl');
+  await click('node_btn/btn_my'); await sleep(120);
+  await click('node_top/btn_slc'); await sleep(100); await audit('42d-jiaowang-slc'); await shot('42d-jiaowang-slc');
+  await click('node_top/node_slc'); await sleep(80);
+  await click('btn_exit'); await sleep(120);
+  await dismissJw();
+  await openAudit('Xinjiaow'); await audit('43-xinjiaow'); await shot('43-xinjiaow'); await click('btn_exit'); await sleep(100);
+  await openAudit('Tufa'); await audit('44-tufa'); await shot('44-tufa');
+  await click('btn_xz1'); await sleep(180); await audit('44b-tufa-result'); await shot('44b-tufa-result');
+  await click('btn_exit'); await sleep(120);
 
   // 输出报告
   let total = 0;

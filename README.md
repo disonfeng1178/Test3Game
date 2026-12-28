@@ -56,6 +56,14 @@ python3 -m http.server 8123
 
 **仍未复刻**：`WLiandf1` 按份数精确选择投入灵草的交互（原版可选择具体份数；当前为引擎的"按顺序取用至多 100 份"自动预算）、`WDuanzaofan1` 材料加/减/输入框逐项调节（当前为全选或只选铸材）、功法遗忘 `WGongfa3`（仍隐藏）、`PLoading` 等启动流程；以及下方列出的原版玩法本身。
 
+**第四轮已补：NPC / 交情 / 随机事件 / 月事件 / 交往窗口 / 公开快照**
+
+- 引擎：`initNewRole / setZmData / setZmRole / setRoleProp`（NPC 令牌：性别、姓名、境界、战力、气运、灵根、照片、职位、交情 −999~999）；`endAct` 按行动 `rate`（多为 20%）触发**行动事件** `xxrs_action_event`（按行动 form + 当前职位筛行，创建或抽取修士、改交情、写交往历史、弹出 `WXinjiaow`）；`nextMonth` 按 20% 触发**突发事件书信** `xxrs_tfsj`（`WTufa` 主界面闪烁，回信选项 `xxrs_tfsj_xz` 改变交情并给奖励）；文案模板按原版 `String.format` 的位置占位规则（`y%` 宗门 / `z%` 职位 / `x%` 名字 / `q%` 他她 / `k%` 交情变化）还原。
+- 界面：`WXinjiaow`（新的交往事件：角色卡 + 事件文本）、`WTufa`（突发事件：角色卡 + 来信 + 两个回信按钮 → 结果与奖励）、`WJiaowang`（交往：本宗 / 修真界 / 结拜 / 陨落四页签、排序下拉 6 种、左侧名单、角色卡、过往记录）；VHall 突发事件按钮 `btn_tf` 有信时出现；`WZongmen` 的职位人数改用真实 `zmRole` 计数、宗主位置显示真实 NPC。
+- **公开快照格式**：`XXRS.publicSnapshot(S, {uid, nickname})` → `schema: 'xxrs.snapshot/1'`（uid/昵称/时间/月份/境界/战力/灵根/宗门/神通灵兽灵器摘要/标记），定义见 [`docs/snapshot-format.md`](docs/snapshot-format.md)；浏览器可用 `__og.snapshot()` 查看。
+- 自检：`test_engine.mjs` 新增 NPC 生成、交情上下限、强制触发行动事件、回信、快照字段断言；`og_audit.mjs` 扩到 70 个画面状态（交往四页签/排序下拉、WXinjiaow、WTufa 回信前后），全部 0 违规 0 JS 异常。
+- 仍未复刻（按建议顺序继续）：玄榜（`WXuanbang*`）→ 擂台战（`WLeitai*`）→ 仙道大会（`WXddh*`）→ 拜访（`WBaifang*`）→ 拍卖会（`WPaimaihang*`）→ 游历（`WYouli*`）→ 秘境（`WMijing*`）→ 宗门试炼（`WZongmensl*`）→ 藏宝阁（`WCangbaoge*`）→ 宗门产业（`WZongmenchanye*`）→ 深渊魔窟（`WSymk*`）→ 宗门禁地（`WZmjd*`）。
+
 **多人/社交玩法的实现方案**：见 [`docs/multiplayer-plan.md`](docs/multiplayer-plan.md)（拍卖会/擂台战/玄榜/仙道大会/拜访 的需求拆解、服务端/快照设计、TapTap 小游戏 H5 / TapTap 制造 / TapSDK 三条落地路线与对比）。
 
 **未复刻的原版玩法**：拍卖会、游历、宗门试炼、秘境、擂台战、藏宝阁、宗门产业、玄榜、深渊魔窟、宗门禁地、仙道大会、拜访，以及 NPC 交情/信件/突发事件/天赐宝札/评价/内购等。
@@ -74,6 +82,8 @@ data.js             43 张原版数据表（规则用）
 engine.js           规则引擎（原版规则 1:1；legacy 的改造字段默认关闭）
 docs/gameplay.md    原版玩法分析
 docs/orig-ui-rebuild.md  原版 UI 复刻方案与接线说明
+docs/snapshot-format.md  玩家公开快照格式 xxrs.snapshot/1
+docs/multiplayer-plan.md 多人交互玩法与 TapTap 方案
 legacy/             之前那版自绘 UI（ui.js/style.css/e2e），未在首页使用
 tools/
   prefab_export.mjs   prefab 导出（--res APK解包目录 --settings tools/source/ccsettings.json）
@@ -81,7 +91,7 @@ tools/
   build_data.mjs      由 tools/source/tables.json 生成 data.js
   test_engine.mjs     规则引擎自检（通过）
   og_flow.mjs         无头 Chrome 交互自检 + 截图（创建→大厅→练功房→藏经阁→信息→破境→功法）
-  og_audit.mjs        文案/布局越界审计 + 逐屏截图（61 个状态，当前 0 违规）
+  og_audit.mjs        文案/布局越界审计 + 逐屏截图（70 个状态，当前 0 违规）
   shot.mjs            页面截图小工具
   source/             原版 xxrs_* 表、_CCSettings（ccsettings.json）、抽取脚本
 ```
@@ -92,7 +102,7 @@ tools/
 node tools/build_data.mjs       # 重建 data.js
 node tools/test_engine.mjs      # 规则引擎自检 + 24 个月模拟（通过）
 node tools/og_flow.mjs <截图目录>   # 真实浏览器点击整个流程（通过，无 JS 报错）
-node tools/og_audit.mjs <截图目录>  # 文案/布局自检：61 个画面状态，逐行检查文字是否越出节点盒/舞台（当前 0 违规）+ 每屏截图
+node tools/og_audit.mjs <截图目录>  # 文案/布局自检：70 个画面状态，逐行检查文字是否越出节点盒/舞台（当前 0 违规）+ 每屏截图
 node tools/prefab_export.mjs ...   # 重新生成 ui-prefabs.js（需要 APK 解包目录）
 ```
 

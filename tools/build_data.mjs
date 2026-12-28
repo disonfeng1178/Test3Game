@@ -111,6 +111,12 @@ D.zmmz = rows('zmmz').map((r) => [r.mz1, r.mz2]);
 D.photos = groupBy(rows('photo').filter((r) => r.use), (r) => r.sex);
 for (const k in D.photos) D.photos[k] = D.photos[k].map((r) => r.id);
 
+// NPC / 交情 / 随机事件 / 月事件
+D.jiaoq = rows('jiaoq').map((r) => ({ id: r.id, name: r.name, grade: r.grade, jiaoq1: r.jiaoq1, jiaoq2: r.jiaoq2 }));
+D.actionEvent = groupBy(rows('action_event'), (r) => r.action_id);
+D.tfsj = groupBy(rows('tfsj'), (r) => r.shenfen_lv);
+D.tfsjXz = groupBy(rows('tfsj_xz'), (r) => r.tfsj_id);
+
 const js = '// 自动生成: node tools/build_data.mjs (数据来源 tools/source/tables.json)\nwindow.GAME_DATA = ' + JSON.stringify(D) + ';\n';
 writeFileSync(join(here, '../data.js'), js);
 console.log('data.js bytes:', js.length, 'tables:', Object.keys(D).length);

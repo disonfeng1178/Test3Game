@@ -273,13 +273,13 @@
     h.find('node_dialog/New ScrollView/view/content').dataset.manual = '1';
     h.hide('node_use_days'); h.hide('node_use_days2');
     h.hide('node_action_show');
-    h.hide('node_down/lay_btn/btn_tf'); // 突发事件（未复刻）
+    h.on('node_down/lay_btn/btn_tf', function () { openTufa(); });
     h.hide('node_top/node_action_select/btn_youjian');
     // 底部按钮
     h.on('node_down/lay_btn/btn_xx', function () { openWin('WXinxi'); });
     h.on('node_down/lay_btn/btn_gf', function () { openWin('WGongfa'); });
     h.on('node_down/lay_btn/btn_ls', function () { openWin('WLingshou'); });
-    h.on('node_down/lay_btn/btn_jw', function () { msg('交往', '「交往」玩法在原版依赖同门 NPC、交情与信件系统，本次复刻未包含。'); });
+    h.on('node_down/lay_btn/btn_jw', function () { openWin('WJiaowang'); });
     h.on('node_down/lay_btn/btn_zm', function () { openWin('WZongmen'); });
     h.on('node_down/lay_btn/btn_lq', function () { openWin('WLingqi'); });
     h.on('node_down/lay_btn/btn_dy', function () { openWin('WDanyao'); });
@@ -321,6 +321,12 @@
     h.setText('node_top/node_lucky/New Label', showVal(b.lucky));
     h.setText('node_top/node_action_select/label_cur/label_cur', '本月剩余' + S.actInfo.totalDays + '天');
     renderCards(h); renderDialog(h);
+    if (S.tfData) h.show('node_down/lay_btn/btn_tf'); else h.hide('node_down/lay_btn/btn_tf');
+    // 行动触发的随机交往事件：回到大厅（顶层只剩 VHall）时弹出 WXinjiaow
+    if (S.pendingJw && L.length === 1 && L[0] === h) {
+      var pj = S.pendingJw; S.pendingJw = null; save();
+      openJwPopup(pj);
+    }
   }
 
   function renderCards(h) {
@@ -427,19 +433,19 @@
     var res;
     if (a.form === 1) {
       res = E.startAction(S, a.id); if (!res.ok) return msg('提示', res.msg);
-      save(); refreshHall(); return winCangjg(res);
+      save(); var w1 = winCangjg(res); refreshHall(); return w1;
     }
     if (a.form === 2) {
       res = E.startAction(S, a.id, { days: days }); if (!res.ok) return msg('提示', res.msg);
-      save(); refreshHall(); return winLiangf(res);
+      save(); var w2 = winLiangf(res); refreshHall(); return w2;
     }
     if (a.form === 3) {
       res = E.startAction(S, a.id, { days: days }); if (!res.ok) return msg('提示', res.msg);
-      save(); refreshHall(); return winLocal(res, days);
+      save(); var w3 = winLocal(res, days); refreshHall(); return w3;
     }
     if (a.form === 4) {
       res = E.startAction(S, a.id, { days: days }); if (!res.ok) return msg('提示', res.msg);
-      save(); refreshHall(); return winCaiyao(res);
+      save(); var w4 = winCaiyao(res); refreshHall(); return w4;
     }
     msg('提示', '该行动尚未接入');
   }
@@ -921,13 +927,13 @@
     function render() {
       var b = S.base, zr = E.zmRow(S, b.zhiwei) || D.zmPos[0], pi = E.promoteInfo(S);
       setLabel(h.find('label_zm'), S.zm.zmmz);
-      var hash = 0; for (var ci = 0; ci < S.zm.zmmz.length; ci++) hash = (hash * 31 + S.zm.zmmz.charCodeAt(ci)) % 9973;
-      for (var i = 11; i >= 1; i--) {
-        var row = D.zmPos[i - 1]; if (!row) continue;
-        var num = Math.max(0, row.num1 + ((hash + i * 37) % Math.max(1, row.num2 - row.num1 + 1)));
-        setLabel(h.find('node_top/lay/' + i + '/label_num'), num + '人');
-      }
-      h.setText('node_top/node_zz/label_name', '宗主 暂未开放');
+      var zm = S.zm.obj[S.zm.zmid] || S.zm.obj[1] || { zmRole: [], role: {} };
+      for (var i = 11; i >= 1; i--) setLabel(h.find('node_top/lay/' + i + '/label_num'), ((zm.zmRole[i - 1] || 0) + '人'));
+      var zzId = zm.role && zm.role[10] && zm.role[10][0], zzEl = h.find('node_top/node_zz/label_name');
+      if (zzId && S.role.obj[zzId]) {
+        var zz = S.role.obj[zzId], zst = D.states[zz.state - 1] || D.states[0];
+        if (richNode(zzEl)) setRich(zzEl, '宗主 ' + esc(zz.mz) + '[' + itemStr(zst.name, zst.grade) + ']'); else setLabel(zzEl, '宗主 ' + zz.mz + '[' + zst.name + ']');
+      } else setLabel(zzEl, '宗主 暂未开放');
       h.setText('node_top/node_zz/label_lv', S.zm.zmlv + '级宗门');
       var nm = h.find('node_mid/lay/node_name/label_name'); nm.querySelector('span').innerHTML = esc(b.mz) + '[自己]';
       setLabel(h.find('node_mid/lay/node_salary/lay_salary/label_num'), showVal(b.salary + b.cysalary));
@@ -1147,7 +1153,7 @@
       var eq = S.gf.list.some(function (x) { return x.use === 1 && x.id === gid; });
       setLabel(h.find('node_reward/label_desc'), !res.match ? '该功法属性与自身灵根不匹配，无法修炼' : (eq ? '已修炼该功法' : '可修炼该功法'));
     });
-    h.on('btn_confirm', function () { removeLayer(h); });
+    h.on('btn_confirm', function () { removeLayer(h); refreshHall(); });
     return h;
   }
 
@@ -1167,10 +1173,10 @@
       if (canVideo) { h.show('lay_btn/btn_vedio'); setLabel(h.find('lay_btn/btn_vedio/label_mul'), '修为x3'); }
       else h.hide('lay_btn/btn_vedio');
     });
-    h.on('lay_btn/btn_confirm', function () { if (done) return; done = true; removeLayer(h); });
+    h.on('lay_btn/btn_confirm', function () { if (done) return; done = true; removeLayer(h); refreshHall(); });
     h.on('lay_btn/btn_vedio', function () {
       if (done) return; done = true;
-      S.base.xiuwei += res.rwd * 2; save(); refreshHall(); removeLayer(h);
+      S.base.xiuwei += res.rwd * 2; save(); removeLayer(h); refreshHall();
       msg('提示', '观看视频成功，修为额外 +' + showVal(res.rwd * 2));
     });
     return h;
@@ -1184,7 +1190,7 @@
     var kids = layoutKids(h);
     kids.forEach(function (k, i) { var el = k.querySelector('[data-name="New Label"]'); if (el) { widen(el, 560); if (enc.lines[i] !== undefined) setLabel(el, enc.lines[i]); } });
     var idx = 0, total = enc.lines.length, btnNext = h.find('btn_next'), done = false;
-    function closeAll() { if (done) return; done = true; removeLayer(h); }
+    function closeAll() { if (done) return; done = true; removeLayer(h); refreshHall(); }
     function next() {
       if (idx < total) { kids[idx].style.display = ''; idx++; relayout(h); return; }
       btnNext.style.display = 'none'; h.show('node_res');
@@ -1241,7 +1247,7 @@
     var kids = layoutKids(h);
     kids.forEach(function (k, i) { var ld = k.querySelector('[data-name="label_des"]'); if (ld && res.events[i] !== undefined) setRich(ld, res.events[i]); });
     stepDriver(h, res.events.length, function () { h.show('btn_confirm'); h.hide('btn_next'); relayout(h); });
-    h.on('btn_confirm', function () { removeLayer(h); });
+    h.on('btn_confirm', function () { removeLayer(h); refreshHall(); });
     return h;
   }
 
@@ -1263,7 +1269,7 @@
       var mode = [0, 2, 1][selIdx] || 0; // 0随机 / 1先低 / 2先高（界面顺序：随机、优先高级、优先低级）
       var res = E.startAction(S, a.id, { mode: mode });
       if (!res.ok) { removeLayer(h); return msg('炼丹失败', res.msg || '炼制失败，未消耗天数与灵材'); }
-      removeLayer(h); save(); refreshHall(); winLiandf(res);
+      save(); winLiandf(res); removeLayer(h); refreshHall();
     });
     h.on('btn_exit', function () { removeLayer(h); });
     return h;
@@ -1288,7 +1294,7 @@
       });
       relayout(h);
     });
-    h.on('btn_confirm', function () { removeLayer(h); });
+    h.on('btn_confirm', function () { removeLayer(h); refreshHall(); });
     return h;
   }
 
@@ -1340,7 +1346,7 @@
       if (!rowsData().length) return msg('提示', '没有可用材料');
       var res = E.startAction(S, a.id, { dzType: dzType, useLh: useLh });
       if (!res.ok) return msg('铸造失败', res.msg || '铸造失败，未消耗材料');
-      removeLayer(h); save(); refreshHall(); winDuanzaofan(res);
+      save(); winDuanzaofan(res); removeLayer(h); refreshHall();
     }
     h.on('btn_confirm', function () { go(false); });
     h.on('btn_confirm2', function () { go(true); });
@@ -1366,7 +1372,7 @@
       });
       relayout(h);
     });
-    h.on('btn_confirm', function () { removeLayer(h); });
+    h.on('btn_confirm', function () { removeLayer(h); refreshHall(); });
     return h;
   }
 
@@ -1404,7 +1410,7 @@
     h.on('btn_confirm', function () {
       if (!sel.length) return msg('提示', '请至少选择一项任务');
       var r = E.renwuResolve(S, sel.slice()); if (!r.ok) return msg('提示', r.msg);
-      removeLayer(h); save(); refreshHall(); winRenwuResult(r);
+      save(); winRenwuResult(r); removeLayer(h); refreshHall();
     });
     h.on('btn_exit', function () { removeLayer(h); });
     return h;
@@ -1434,7 +1440,7 @@
     }
     btnNext.style.display = ''; btnNext.style.pointerEvents = 'auto'; btnNext.style.cursor = 'pointer';
     h.on('btn_next', next, false); next();
-    h.on('btn_exit', function () { removeLayer(h); });
+    h.on('btn_exit', function () { removeLayer(h); refreshHall(); });
     return h;
   }
 
@@ -1479,8 +1485,158 @@
     return h;
   }
 
+  /* ================= NPC 社交：角色卡 / 新交往弹窗 WXinjiaow / 突发事件信件 WTufa / 交往 WJiaowang ================= */
+  function rolePhoto(h, path, role) {
+    var spr = h.find(path); if (!spr) return;
+    var img = spr.querySelector('img');
+    if (img) { img.src = 'art/icon/' + role.photo + 'rr.png'; return; }
+    var sv = spr.querySelector('.og-sprite');
+    if (sv) { sv.style.background = 'url(art/icon/' + role.photo + 'rr.png) center/100% 100% no-repeat'; sv.style.backgroundColor = 'transparent'; sv.style.webkitMaskImage = 'none'; sv.style.maskImage = 'none'; }
+  }
+  function fillRoleCard(h, role, rootKey) {
+    var rootP = rootKey || 'node_role';
+    rolePhoto(h, rootP + '/node_spr/spr_photo', role);
+    var zm = S.zm.obj[role.zmid] || { zmmz: '散修', zmlv: 1 };
+    var posRow = E.zmPosRow(zm.zmlv || 1, role.zmpos) || D.zmPos[0];
+    var bd = D.bodies.filter(function (b) { return b.id === role.linggen; })[0] || D.bodies[0];
+    var st = D.states[role.state - 1] || D.states[0];
+    var jq = E.roleJqName(role.jq || 0);
+    setLabel(h.find(rootP + '/lay_info/label_mz/label_mz'), role.mz);
+    setLabel(h.find(rootP + '/lay_info/label_power/label_power'), showVal(role.power));
+    setLabel(h.find(rootP + '/lay_info/label_lucky/label_lucky'), role.lucky);
+    setLabel(h.find(rootP + '/lay_info/label_jq/label_jq'), role.jq);
+    setRich(h.find(rootP + '/lay_info/label_lg/label_lg'), itemStr(pinText(bd.pin) + bd.name, bd.grade));
+    setRich(h.find(rootP + '/lay_info/label_state/label_state'), itemStr(st.name, st.grade));
+    setLabel(h.find(rootP + '/lay_info/label_zm/label_zm'), zm.zmmz);
+    setRich(h.find(rootP + '/lay_info/label_zm/label_pos'), itemStr(posRow.shenfen, posRow.grade));
+    setRich(h.find(rootP + '/lay_info/label_gx/label_gx'), itemStr(jq.name, jq.grade));
+    var gm = h.find(rootP + '/lay_info/label_mz/btn_gm'); if (gm) gm.style.display = 'none';
+  }
+  function openJwPopup(pj) {
+    var role = S.role.obj[pj.roleId]; if (!role) return null;
+    var h = addLayer('WXinjiaow');
+    fillRoleCard(h, role);
+    setRich(h.find('label_event'), pj.text);
+    h.on('btn_exit', function () { removeLayer(h); });
+    return h;
+  }
+  function openTufa() {
+    var tf = S.tfData; if (!tf) return null;
+    var role = S.role.obj[tf.roleId]; if (!role) { S.tfData = null; return null; }
+    var h = addLayer('WTufa');
+    h.hide('node_res'); h.show('node_role'); h.hide('btn_exit');
+    fillRoleCard(h, role);
+    setRich(h.find('label_event'), E.eventContent(S, tf.table.content, role, tf.delta));
+    var opts = D.tfsjXz[tf.table.id] || [];
+    opts.slice(0, 2).forEach(function (xz, i) {
+      var btn = h.find('btn_xz' + (i + 1)); if (!btn) return;
+      var lab = q(btn, 'Label'); if (lab) setLabel(lab, xz.content);
+      btn.style.pointerEvents = 'auto'; btn.style.cursor = 'pointer';
+      btn.onclick = null;
+      btn.addEventListener('click', function () {
+        var r = E.applyTufaChoice(S, xz.choice); if (!r) return;
+        S.tfData = null; save(); refreshHall();
+        h.hide('btn_xz1'); h.hide('btn_xz2'); h.show('btn_exit');
+        h.hide('node_role'); h.show('node_res');
+        rolePhoto(h, 'node_res/node_spr/spr_photo', role);
+        setRich(h.find('label_event'), r.text);
+        relayout(h);
+      });
+    });
+    h.on('btn_exit', function () { removeLayer(h); });
+    return h;
+  }
+  function winJiaowang() {
+    var h = addLayer('WJiaowang');
+    var tplBtn = h.find('btn_sy').cloneNode(true); h.hide('btn_sy');
+    var tplEv = h.find('node_event_clone').cloneNode(true); h.hide('node_event_clone');
+    var SORTS = ['按交情从高到低排序', '按交情从低到高排序', '按战力从高到低排序', '按战力从低到高排序', '按境界从高到低排序', '按境界从低到高排序'];
+    var pageIdx = 0, sortType = 0, selId = null;
+    // 注意：本 prefab 里有两处 scr/view/content（左侧角色列表 & 角色卡下的过往列表），必须用带层名的完整路径查找
+    var listContent = h.find('WJiaowang/scr/view/content'); listContent.dataset.manual = '1';
+    var evContent = h.find('WJiaowang/node_role/scr/view/content'); evContent.dataset.manual = '1';
+    [listContent, evContent].forEach(function (c) { c.style.top = '0px'; c.style.left = '0px'; c.style.bottom = 'auto'; });
+    h.find('WJiaowang/scr/view').style.overflowY = 'auto'; h.find('WJiaowang/scr/view').style.overflowX = 'hidden';
+    h.find('WJiaowang/node_role/scr/view').style.overflowY = 'auto'; h.find('WJiaowang/node_role/scr/view').style.overflowX = 'hidden';
+    h.hide('node_top/node_slc');
+    var TAB_NAME = ['btn_my', 'btn_sj', 'btn_jb', 'btn_yl'];
+    function groups() {
+      var g = [[], [], [], []];
+      S.role.list.forEach(function (id) {
+        var r = S.role.obj[id]; if (!r) return;
+        if (r.die) { g[3].push(r); return; }
+        if (r.jb) g[2].push(r);
+        if (r.zmid === S.zm.zmid) g[0].push(r); else g[1].push(r);
+      });
+      return g;
+    }
+    function sortList(arr) {
+      var f = [
+        function (a, b) { return b.jq - a.jq; }, function (a, b) { return a.jq - b.jq; },
+        function (a, b) { return b.power - a.power; }, function (a, b) { return a.power - b.power; },
+        function (a, b) { return b.state - a.state; }, function (a, b) { return a.state - b.state; }
+      ][sortType];
+      return arr.slice().sort(f);
+    }
+    function renderTabs() {
+      var g = groups();
+      TAB_NAME.forEach(function (nm, i) {
+        var t = h.find('node_btn/' + nm); if (!t) return;
+        t.style.opacity = i === pageIdx ? 1 : 0.78;
+        var rd = q(t, 'node_red'); if (rd) rd.style.display = (g[i] || []).some(function (r) { return !r.first; }) ? '' : 'none';
+        t.style.pointerEvents = 'auto'; t.style.cursor = 'pointer';
+      });
+    }
+    function renderList() {
+      var lists = groups(), arr = sortList(lists[pageIdx] || []);
+      listContent.innerHTML = '';
+      arr.forEach(function (r, idx) {
+        var el = tplBtn.cloneNode(true); el.style.display = '';
+        el.style.position = 'absolute'; el.style.left = '13px'; el.style.top = (idx * 70 + 4) + 'px'; el.style.bottom = 'auto';
+        el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer';
+        el.style.filter = r.id === selId ? 'drop-shadow(0 0 6px #ffd27a)' : '';
+        var red = q(el, 'node_red'); if (red) red.style.display = (!r.first && !r.die) ? '' : 'none';
+        var lab = q(el, 'Label'); if (lab) setLabel(lab, r.mz);
+        el.addEventListener('click', function () { selId = r.id; r.first = true; renderList(); renderDetail(); });
+        listContent.appendChild(el);
+      });
+      listContent.style.height = Math.max(942, arr.length * 70 + 8) + 'px';
+      if (!arr.length) { selId = null; }
+      if (selId == null && arr.length) { selId = arr[0].id; arr[0].first = true; }
+      renderTabs();
+    }
+    function renderDetail() {
+      var r = selId != null ? S.role.obj[selId] : null;
+      if (!r) return;
+      fillRoleCard(h, r);
+      evContent.innerHTML = '';
+      var jw = (r.jw || []).slice().reverse();
+      jw.forEach(function (line, idx) {
+        var el = tplEv.cloneNode(true); el.style.display = '';
+        el.style.position = 'absolute'; el.style.left = '0px'; el.style.top = (idx * 100 + 4) + 'px'; el.style.bottom = 'auto'; el.style.width = '506px'; el.style.height = '96px';
+        var rv = richNode(el.querySelector('[data-name="label_event"]')) || labelNode(el.querySelector('[data-name="label_event"]'));
+        var sp = spanOf(rv); if (sp) { sp.innerHTML = UI.richToHtml(line); sp.style.whiteSpace = 'normal'; rv.style.whiteSpace = 'normal'; rv.style.height = 'auto'; }
+        evContent.appendChild(el);
+      });
+      evContent.style.height = Math.max(456, jw.length * 100 + 8) + 'px';
+      relayout(h);
+    }
+    TAB_NAME.forEach(function (nm, i) { h.on('node_btn/' + nm, function () { pageIdx = i; selId = null; renderTabs(); renderList(); renderDetail(); }); });
+    var slcBtns = h.find('node_top/node_slc').querySelectorAll('.og-node');
+    var sortEls = Array.prototype.filter.call(slcBtns, function (el) { return /item_clone$/.test(el.dataset.name || ''); });
+    sortEls.forEach(function (el, i) {
+      el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer';
+      el.addEventListener('click', function () { sortType = i; setLabel(h.find('node_top/btn_slc/label_slc'), SORTS[i]); h.hide('node_top/node_slc'); selId = null; renderList(); renderDetail(); });
+    });
+    h.on('node_top/btn_slc', function () { var s = h.find('node_top/node_slc'); s.style.display = (s.style.display === 'none') ? '' : 'none'; });
+    h.on('btn_exit', function () { removeLayer(h); });
+    setLabel(h.find('node_top/btn_slc/label_slc'), SORTS[0]);
+    renderTabs(); renderList(); renderDetail();
+    return h;
+  }
+
   /* ---------------- 窗口注册表 ---------------- */
-  var WINS = { WXinxi: winXinxi, WGongfa: winGongfa, WLingshou: function () { winBagList('ls'); }, WLingqi: function () { winBagList('lq'); }, WDanyao: winDanyao, WChuwj: winChuwj, WZongmen: winZongmen, WHurt: winHurt };
+  var WINS = { WXinxi: winXinxi, WGongfa: winGongfa, WLingshou: function () { winBagList('ls'); }, WLingqi: function () { winBagList('lq'); }, WDanyao: winDanyao, WChuwj: winChuwj, WZongmen: winZongmen, WHurt: winHurt, WJiaowang: winJiaowang };
 
   /* ---------------- 启动 ---------------- */
   S = loadSave();
@@ -1490,6 +1646,7 @@
   }
   window.__og = {
     state: function () { return S; }, layers: function () { return L; }, msg: msg, refresh: function () { refreshHall(); },
+    snapshot: function () { return S ? E.publicSnapshot(S, { nickname: S.base.mz }) : null; },
     // 审计/调试专用：用引擎在状态副本上生成真实结果后直接打开各行动窗口（不改变真实存档）
     auditOpen: function (kind) {
       var a = function (id) { return D.actions.filter(function (x) { return x.id === id; })[0]; };
@@ -1513,6 +1670,27 @@
       if (kind === 'WZongmenrenwu') { t = T(); r = E.startAction(t, 923); var rr = E.renwuResolve(t, r.offer.map(function (o) { return o.id; }).slice(0, 2)); return winRenwuResult(rr); }
       if (kind === 'WXinxi2') { return winXinxi2(); }
       if (kind === 'winFuse1') { t = T(); r = E.fuse(t, 1, [t.gf.list[0].sid, t.gf.list[1].sid]); return winFuseResult(1, r); }
+      if (kind === 'Jiaowang') {
+        if (S.role.list.length < 4) {
+          var r1 = E.initNewRole(S, 1, 1, S.zm.zmid), r2 = E.initNewRole(S, 1, 2, S.zm.zmid), r3 = E.initNewRole(S, 1, 2), r4 = E.initNewRole(S, 1, 3, S.zm.zmid);
+          S.role.obj[r1].jq = 120; S.role.obj[r1].first = true; S.role.obj[r1].jw = ['<color=#333>测试交往记录一</color>', '测试交往记录二，交情+5'];
+          S.role.obj[r2].jq = -40; S.role.obj[r2].first = true; S.role.obj[r3].jq = 35; S.role.obj[r3].first = true; S.role.obj[r4].jq = 5; S.role.obj[r4].jb = 1; S.role.obj[r4].first = true;
+        }
+        return winJiaowang();
+      }
+      if (kind === 'Xinjiaow') {
+        if (!S.role.list.length) E.initNewRole(S, 1, 1, S.zm.zmid);
+        var rid = S.role.list[0];
+        return openJwPopup({ roleId: rid, text: '本门' + '<color=#303030>杂役弟子</color>' + S.role.obj[rid].mz + '与你切磋了一番，你俩交情<color=#36A800>+10</color>' });
+      }
+      if (kind === 'Tufa') {
+        if (!S.role.list.length) E.initNewRole(S, 1, 1, S.zm.zmid);
+        var rid2 = S.role.list[0];
+        var rows = D.tfsj[S.base.zhiwei] || D.tfsj[1];
+        var row = rows.filter(function (x) { return x.is_appear == 0 || (S.role.obj[rid2] && (x.is_zm == 1)); })[0] || rows[0];
+        S.tfData = { roleId: rid2, table: { id: row.id, content: row.content }, delta: 5 };
+        return openTufa();
+      }
       return null;
     }
   };

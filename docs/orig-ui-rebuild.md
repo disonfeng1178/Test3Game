@@ -120,3 +120,13 @@ node tools/prefab_list.mjs WGongfa                        # 只列带文字/按�
 - **审计扩展**：`og_audit.mjs` 增至 61 个画面状态（新增 29 个：WLocal 事件/发现/结果面板、WCaiyao、WLiandf1、WLiandf 事件/奖励、WDuanzaofan1/下拉/结果/奖励、WZongmenrenwu1/结果/奖励、WXinxi2/最大档/结果、WGongfa2/WLingshou2/WLingqi2 融合结果），并加入 `window.__og.auditOpen(kind)` 审计钩子（用引擎在存档副本上生成真实结果后直接开窗，不污染真实存档）。基线：61 状态 0 违规 0 JS 异常。
 
 - 补：储物戒·异火页签点击可"炼化"（弹出确认框 → 扣除异火并永久加 `lh_power` 到根基战力）。
+
+
+## 8. 第四轮：NPC / 交情 / 随机事件 / 月事件
+
+- 引擎新增（对齐 `MData.js` + `MHall.js`）：`zm.obj[zmid]={zmmz,zmlv,zmRole[11],role{pos:[ids]}}`、`role.obj[id]={id,sex,mz,state,power,lucky,linggen,jq,zmpos,jw[],photo,first,jb,die}`；`initNewRole(S, zmlv, pos, zmid?, save?)`（随机性别/姓名/`getPhoto`/职位区间 state·power·lucky/随机灵根；`zmid` 空则 `setZmData` 新建一个宗门 `zm.list.length+1` 并随机宗门名）；`setRoleProp`（`jq` 夹到 ±999、`power ≥ 0`、数组成员 `jw` push）；`roleJqName(jq)` 查 `xxrs_jiaoq`（13 档：恨之入骨…不分彼此）。
+- `endAct`：行动结束后 `100*rand < action.rate` 且 `guideId≥1000` → `dealEvent(form)`：`xxrs_action_event.objs[form]` 中筛 `shenfen_lv == base.zhiwei` 的行（表按 `action_id` 分组，每 form 90~234 行 × 9 档职位），`jwApplyRow` 按 `is_appear`（0 新角色：`is_zm` 0/1/9 → 他宗随机等级/本宗/其他已存宗门；1 已有角色：`least_jq` 类型 1 `≥` / 2 `≤` 过滤同宗或他宗）→ `jq += award[1]` → 详细文本（`jiaow_content1`，含宗门/职位/名字，`getJwContent2`）进 `S.pendingJw`，简短文本（`jiaow_content`，`getJwContent`）push 到 `role.jw`。
+- `nextMonth`：20% → `dealTufa(S)`：`xxrs_tfsj.objs[base.zhiwei]`（按 `shenfen_lv` 分组，1~9）随机一行 → 同上创建/抽取角色 → `S.tfData = {roleId, table:{id,content}, delta}`。`applyTufaChoice(S, 1|2)`：`xxrs_tfsj_xz.objs[tfsj_id]` 取选项 → `jq += award[1]`；`award1` 形如 `2|40` / `12|k|p` 等给奖励（灵石/修为/仙缘/灵草/铸材）；`result` 经 `eventContent` 生成结果文本；`jiaow_content` 生成简短历史写入 `role.jw`。
+- 文案占位：`fmtArgs` 复刻原版 `String.prototype.format`（按 `%` 顺序吃掉前一个字符替换，所以模板里的字母只是占位符顺序标签：`y%`宗门名、`z%`职位、`x%`名字、`k%`交情、`q%`他/她）。`eventContent` 按原版 `dealEventContent` 先做 `y%/z%/x%` 再 `dealJwSex` 再 `k%`。
+- UI：`refreshHall` 控制 `btn_tf` 显隐；只有顶层只剩 VHall 时才会把 `S.pendingJw` 弹出为 `WXinjiaow`（所以执行窗口打开期间不会误弹，关闭窗口调用 `refreshHall()` 后再弹）；`winJiaowang` 的左右两个列表容器都叫 `…/scr/view/content`（左侧 `WJiaowang/scr/view/content`、过往 `WJiaowang/node_role/scr/view/content`），必须用带层名的完整路径 `find`，并把 content 的 `top:0;bottom:auto` 改到 view 顶部，否则克隆按钮会跑到可视区上方。
+- 快照：`publicSnapshot(S, extra)` 与 `docs/snapshot-format.md`（`xxrs.snapshot/1`）；`__og.snapshot()` 调试。

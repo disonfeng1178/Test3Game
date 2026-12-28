@@ -49,7 +49,9 @@
         gameTime: 1, isInit: 0, pjnum: 0, devote: 0, desc: '', pjAdd: 0, zmlv: 1, playCount: 0,
         useDy: 0, photo: 0, bpower: 0, cysalary: 0, guideId: 1000
       },
-      zm: { zmmz: '', zmid: 1, zmlv: 1, role: {} },
+      zm: { zmmz: '', zmid: 1, zmlv: 1, zmRole: [], role: {}, list: [1], obj: {} },
+      role: { list: [], obj: {} },
+      tfData: null, pendingJw: null,
       gf: { list: [], first: false, power: 0 },
       ls: { list: [], power: 0, point: 0, add: 0 },
       lq: { list: [], power: 0 },
@@ -93,7 +95,10 @@
     S.base.photo = cand.photo; S.base.zhiwei = cand.zhiwei; S.base.salary = cand.salary;
     S.base.isInit = 1; S.base.gameTime = 1; S.base.state = 1; S.base.xiuwei = 0; S.base.lingshi = 0;
     S.base.xiuweiRadio = 300; S.base.pjAdd = 0; S.base.devote = 0; S.base.pjnum = 0;
-    S.zm.zmmz = cand.sect; S.zm.zmid = 1; S.zm.zmlv = 1; S.zm.role = {};
+    S.zm.zmmz = cand.sect; S.zm.zmid = 1; S.zm.zmlv = 1;
+    S.zm.zmRole = zmRoleCounts(1); S.zm.role = {}; S.zm.list = [1];
+    S.zm.obj = {}; S.zm.obj[1] = { zmmz: cand.sect, zmid: 1, zmlv: 1, zmRole: S.zm.zmRole, role: {} };
+    S.role = { list: [], obj: {} }; S.tfData = null; S.pendingJw = null;
     S.gf.first = false;
     S.mod.on = opts.modOn !== false;
     S.mod.points = S.mod.on ? 1 : 0;
@@ -207,6 +212,11 @@
     ai.pending = null;
     var cur = ai.curAction;
     if (cur && cur.only_m === 1) ai.actList = ai.actList.filter(function (id) { return id !== cur.id; });
+    // 原版：行动结束有 100*rand < action.rate 概率触发一次「行动事件」（与修士交往，改变交情）
+    if (cur && cur.rate && (S.base.guideId || 1000) >= 1000 && 100 * Math.random() < cur.rate) {
+      var jw = dealEvent(S, cur.form);
+      if (jw) S.pendingJw = { roleId: jw.roleId, text: jw.text };
+    }
     ai.curAction = null;
     ai.justEnded = true;
   }
@@ -225,8 +235,180 @@
     if (ls > 0) b.lingshi += ls;
     if (xw > 0 || ls > 0) pushDialog(S, { key: 201, xiuwei: xw, lingshi: ls });
     if (S.hurtInfo.state > 0) { S.hurtInfo.day--; if (S.hurtInfo.day <= 0) { S.hurtInfo.state = 0; S.hurtInfo.rate = 0; S.hurtInfo.day = 0; } }
+    // 原版：每月 100*rand < ht.tf.rate(20) 触发一封「突发事件」书信（次月主界面闪烁，点开可回信）
+    if ((S.base.guideId || 1000) >= 1000 && 100 * Math.random() < 20) { S.tfData = dealTufa(S); } else S.tfData = null;
     rollActions(S);
     return S;
+  }
+
+  /* ---------------- NPC / 交情 / 随机事件 / 月事件（MData + MHall.dealEvent/dealJw/dealTufa） ---------------- */
+  var ZMPOS_TXT = ['杂役弟子', '外门弟子', '内门弟子', '亲传弟子', '荣耀弟子', '外门护法', '外门长老', '内门护法', '内门长老', '宗主', '老祖'];
+  function zmRoleCounts(zmlv) {
+    return D.zmPos.filter(function (r) { return r.level === zmlv; }).map(function (r) { return U.rnd(r.num1, r.num2); });
+  }
+  function zmPosRow(zmlv, pos) { return D.zmPos[(zmlv - 1) * 11 + (pos - 1)]; }
+  function getMzName(sex) { var n = U.pick(D.mz[sex] || D.mz[1]); return n[0] + n[1]; }
+  function getPhotoId(sex, lv) {
+    // 原版 getPhoto(sex, lv)：lv=1 时 sex1 随机 301..310/321..323 中 use=1；lv=2 时取 sex_2（留作社交大头像，目前与 lv1 同源）
+    return U.pick(D.photos[sex] || D.photos[1]);
+  }
+  function setZmData(S, zmlv, name) {
+    var zm = { zmmz: name || (function () { var n = U.pick(D.zmmz); return n[0] + n[1]; })(), zmid: S.zm.list.length + 1, zmlv: zmlv, zmRole: zmRoleCounts(zmlv), role: {} };
+    S.zm.list.push(zm.zmid); S.zm.obj[zm.zmid] = zm; return zm;
+  }
+  function setZmRole(S, zmid, roleId, pos, add) {
+    var zm = S.zm.obj[zmid]; if (!zm) return false;
+    var arr = zm.role[pos] || (zm.role[pos] = []);
+    var cap = zm.zmRole[pos - 1]; if (cap == null) cap = 1;
+    if (arr.length >= cap) return false;
+    if (arr.indexOf(roleId) >= 0) return false;
+    if (add !== false) arr.push(roleId);
+    return true;
+  }
+  function initNewRole(S, zmlv, pos, zmid, save) {
+    zmlv = zmlv || 1; pos = pos || 1; if (zmid === undefined) zmid = null;
+    var id = S.role.list.length + 1;
+    while (S.role.obj[id]) id++;
+    var sex = U.rnd(1, 2);
+    var photo = getPhotoId(sex, (pos <= 6 || pos === 8) ? 2 : 1);
+    var posRow = zmPosRow(zmlv, pos) || zmPosRow(1, 1);
+    var role = {
+      id: id, sex: sex, mz: getMzName(sex), state: U.rnd(posRow.state1, posRow.state2), power: U.rnd(posRow.power1, posRow.power2),
+      lucky: U.rnd(posRow.lucky1, posRow.lucky2), linggen: U.pick(D.bodies).id, jq: 0, zmpos: pos, jw: [], photo: photo, first: false, jb: 0, die: 0
+    };
+    if (zmid != null) {
+      var zm0 = S.zm.obj[zmid]; if (!zm0) return null;
+      if (!setZmRole(S, zm0.zmid, id, pos, save !== false)) return null;
+      role.zmid = zm0.zmid;
+    } else {
+      var zm = setZmData(S, zmlv); role.zmid = zm.zmid;
+      setZmRole(S, zm.zmid, id, pos, save !== false);
+    }
+    if (save === false) return role;
+    S.role.list.push(id); S.role.obj[id] = role; return id;
+  }
+  function setRoleProp(S, roleId, prop, v) {
+    var r = S.role.obj[roleId]; if (!r) return;
+    if (Array.isArray(r[prop])) { r[prop].push(v); return; }
+    if (prop === 'jq') { v = Math.max(-999, Math.min(999, v)); }
+    if (prop === 'power' && v < 0) v = 0;
+    r[prop] = v;
+  }
+  function roleJqName(jq) {
+    for (var i = 0; i < D.jiaoq.length; i++) if (D.jiaoq[i].jiaoq1 <= jq && D.jiaoq[i].jiaoq2 >= jq) return D.jiaoq[i];
+    return D.jiaoq[0];
+  }
+  function dealJwSex(tpl, sex) { return String(tpl).replace(/q%/g, sex === 1 ? '他' : '她'); }
+  function fmtArgs(tpl, args) { // 原版 String.prototype.format：按 % 顺序位置替换（每个 % 吃掉前一个字符）
+    var parts = String(tpl).split('%'), out = '';
+    for (var t = 0; t < parts.length - 1; t++) { if (args[t] != null) out += parts[t].slice(0, -1) + args[t]; else out += parts[t] + '%'; }
+    return out + parts[parts.length - 1];
+  }
+  function jwDeltaStr(d) { return d > 0 ? '+' + d : String(d); }
+  function jwContent(t, dl, sex) { // 简短版（存入角色 jw 历史）
+    var tpl = dealJwSex(t.jiaow_content, sex);
+    return fmtArgs(tpl, [jwDeltaStr(dl)]);
+  }
+  function jwContent2(S, t, role, dl) { // 详细版（弹窗显示：含宗门、职位、名字）
+    var k = dealJwSex(t.jiaow_content1, role.sex);
+    var zm = S.zm.obj[role.zmid] || { zmmz: '散修', zmlv: 1 };
+    var posRow = zmPosRow(zm.zmlv || 1, role.zmpos) || D.zmPos[0];
+    var posStr = itemStrCls(ZMPOS_TXT[role.zmpos - 1] || '', posRow.grade);
+    var dlStr = jwDeltaStr(dl);
+    if (k.indexOf('y%') >= 0) return fmtArgs(k, [zm.zmmz, posStr, role.mz, dlStr]);
+    return fmtArgs(k, [posStr, role.mz, dlStr]);
+  }
+  function checkJq(least, jq) { // least = [type, value]; type 1: jq >= v; type 2: jq <= v
+    return least[0] === 1 ? jq >= least[1] : jq <= least[1];
+  }
+  // 处理一条事件表（action_event / tfsj 通用）：创建或抽取角色 → 改交情 → 写 jw 历史 → 返回 {roleId, text(详细), text1(简短)}
+  function jwApplyRow(S, t) {
+    var a = null;
+    if (t.is_appear == 0) {
+      var n, r;
+      if (t.is_zm == 0) { n = U.rnd(t.shenfen_lv1, t.shenfen_lv2); r = U.clamp((S.zm.zmlv || 1) + U.rnd(-1, 2), 1, 9); a = initNewRole(S, r, n); }
+      else if (t.is_zm == 1) { n = U.rnd(t.shenfen_lv1, t.shenfen_lv2); a = initNewRole(S, S.zm.zmlv || 1, n, S.zm.zmid); }
+      else if (t.is_zm == 9 && S.zm.list.length > 1) { n = U.rnd(t.shenfen_lv1, t.shenfen_lv2); r = S.zm.list[U.rnd(1, S.zm.list.length - 1)]; a = initNewRole(S, S.zm.obj[r].zmlv || 1, n, r); }
+    } else {
+      var least = String(t.least_jq).split('|').map(Number);
+      var cands = S.role.list.filter(function (id) {
+        var d = S.role.obj[id]; if (!d || d.die) return false;
+        if (t.is_zm == 1) return d.zmid === S.zm.zmid && checkJq(least, d.jq);
+        if (t.is_zm == 9) return S.zm.list.length > 1 && d.zmid !== S.zm.zmid && checkJq(least, d.jq);
+        return false;
+      });
+      if (cands.length) a = U.pick(cands);
+    }
+    if (!a) return null;
+    var role = S.role.obj[a];
+    var aw = String(t.award).split('|').map(Number); // [6, jqDelta, ...]
+    var dl = aw[1] || 0;
+    setRoleProp(S, a, 'jq', (role.jq || 0) + dl);
+    var text1 = jwContent(t, dl, role.sex);
+    var text2 = jwContent2(S, t, role, dl);
+    setRoleProp(S, a, 'jw', text1);
+    return { roleId: a, delta: dl, text: text2, text1: text1 };
+  }
+  function dealEvent(S, form) {
+    var list = D.actionEvent[form]; if (!list) return null;
+    var cands = list.filter(function (o) { return o.shenfen_lv == S.base.zhiwei; });
+    if (!cands.length) return null;
+    return jwApplyRow(S, U.pick(cands));
+  }
+  function dealTufa(S) {
+    var list = D.tfsj[S.base.zhiwei] || D.tfsj[1] || []; if (!list.length) return null;
+    var row = U.pick(list);
+    var jw = jwApplyRow(S, row);
+    if (!jw) return null;
+    return { roleId: jw.roleId, table: { id: row.id, content: row.content }, delta: jw.delta, text: jw.text };
+  }
+  // 玩家在 WTufa 回信选择：应用交情变化/奖励/结果文本
+  function applyTufaChoice(S, choice) {
+    var tf = S.tfData; if (!tf) return null;
+    var role = S.role.obj[tf.roleId]; if (!role) return null;
+    var opts = D.tfsjXz[tf.table.id] || [];
+    var xz = opts.filter(function (x) { return x.choice === choice; })[0]; if (!xz) return null;
+    var aw = String(xz.award).split('|'); var dl = Number(aw[1]) || 0;
+    role.jq = Math.max(-999, Math.min(999, (role.jq || 0) + dl));
+    var text = fmtArgs(fmtArgs(dealJwSex(xz.result, role.sex), [jwDeltaStr(dl), xz.award1 !== 0 ? '' : '']), [jwDeltaStr(dl)]); // 结果文本（含 k%）
+    var textResult = (function () { var s0 = dealJwSex(xz.result, role.sex); return fmtArgs(s0, [jwDeltaStr(dl)]); })();
+    // 原版 dealEventContent(s.result, o, delta): 替换 y%/z%/x%/k% 后 dealJwSex
+    var full = eventContent(S, xz.result, role, dl);
+    var reward = null, rewardText = '';
+    if (String(xz.award1) !== '0' && xz.award1 != null) {
+      var parts = String(xz.award1).split('|').map(Number);
+      var type = parts[0];
+      if (type === 2 || type === 1 || type === 3) {
+        var val = parts[1]; rewardText = (type === 1 ? '修为' : type === 2 ? '灵石' : '仙缘') + val;
+        if (type === 1) S.base.xiuwei += val; else if (type === 2) S.base.lingshi += val; else S.base.xianyu += val;
+      } else if (type === 12 || type === 13) {
+        var pool = (type === 12 ? D.lingcPool : D.zhucPool)[parts[1] + '_' + parts[2]];
+        var rid = U.pick(pool);
+        var o = (type === 12 ? D.lingc : D.zhuc)[rid];
+        addCl(S, type === 12 ? 'lc' : 'zc', rid, 1);
+        rewardText = itemStrCls(o.name, o.grade) + 'x1';
+      }
+    }
+    if (rewardText) full = full + '，获得' + rewardText;
+    // 简短版写入角色 jw 历史
+    var shortText = eventContent(S, xz.jiaow_content, role, dl);
+    role.jw = role.jw || []; role.jw.push(shortText);
+    return { text: full };
+  }
+  function itemStrCls(name, grade) {
+    var cols = ['#000000', '#303030', '#36A800', '#2651AC', '#AC108D', '#DF8703', '#BE423D'];
+    return '<color=' + cols[Math.max(0, Math.min(6, grade | 0))] + '>' + name + '</color>';
+  }
+  // 原版 dealEventContent：替换 y%(宗门名) z%(职位) x%(名字) q%(他/她) k%(交情变化)
+  function eventContent(S, tpl, role, dl) {
+    var d = String(tpl);
+    var zm = S.zm.obj[role.zmid] || { zmmz: '散修', zmlv: 1 };
+    if (d.indexOf('y%') >= 0) d = d.replace('y%', zm.zmmz);
+    if (d.indexOf('z%') >= 0) d = d.replace('z%', ZMPOS_TXT[role.zmpos - 1] || '');
+    if (d.indexOf('x%') >= 0) d = d.replace('x%', role.mz);
+    d = dealJwSex(d, role.sex);
+    if (dl && d.indexOf('k%') >= 0) d = d.replace('k%', jwDeltaStr(dl));
+    return d;
   }
 
   /* ---------------- 通用掉落 ---------------- */
@@ -867,6 +1049,31 @@
     return { ok: true, msg: '「' + MOD_INFO[key].name + '」提升至 ' + S.mod.wd[key] + ' 点' };
   }
 
+  /* ---------------- 玩家公开快照（在线排行榜/擂台/拜访等公共数据的最小集合；格式见 docs/snapshot-format.md） ---------------- */
+  function publicSnapshot(S, extra) {
+    extra = extra || {};
+    var b = S.base, bd = bodyOf(S), st = stRow(S);
+    var zr = zmPosRow(S.zm.zmlv || 1, b.zhiwei) || D.zmPos[0];
+    return {
+      schema: 'xxrs.snapshot/1',
+      uid: extra.uid || null,
+      nickname: extra.nickname || b.mz,
+      updatedAt: extra.now || Date.now(),
+      month: b.gameTime,
+      realm: { id: st.id, name: st.name, grade: st.grade },
+      power: power(S),
+      lucky: b.lucky,
+      linggen: { id: bd.id, form: bd.form, name: bd.name, pin: bd.pin, grade: bd.grade },
+      sect: { zmid: 1, name: S.zm.zmmz, level: S.zm.zmlv, positionId: b.zhiwei, position: zr.shenfen, grade: zr.grade },
+      loadout: {
+        gong: S.gf.list.filter(function (x) { return x.use === 1; }).map(function (x) { return { id: x.id, lv: x.lv }; }),
+        shou: S.ls.list.filter(function (x) { return x.use === 1; }).map(function (x) { return { id: x.id, lv: x.lv }; }),
+        lingqi: S.lq.list.filter(function (x) { return x.use === 1; }).map(function (x) { return { id: x.id, lv: x.lv }; })
+      },
+      flags: { hurt: S.hurtInfo.state, mod: S.mod && S.mod.on ? 1 : 0, gameVersion: '1.0.7', client: extra.client || 'web' }
+    };
+  }
+
   /* ---------------- 导出 ---------------- */
   var E = {
     D: D, U: U,
@@ -885,6 +1092,8 @@
     breakInfo: breakInfo, usePojing: usePojing, doBreak: doBreak,
     promoteInfo: promoteInfo, doPromote: doPromote,
     modAdd: modAdd, MOD_CAPS: MOD_CAPS, MOD_INFO: MOD_INFO,
+    initNewRole: initNewRole, setRoleProp: setRoleProp, roleJqName: roleJqName, zmPosRow: zmPosRow, ZMPOS_TXT: ZMPOS_TXT,
+    applyTufaChoice: applyTufaChoice, eventContent: eventContent, publicSnapshot: publicSnapshot,
     addGong: addGong, addLs: addLs, addLq: addLq, addCl: addCl, addDy: addDy,
     UNSUPPORTED: UNSUPPORTED
   };
