@@ -343,6 +343,18 @@ try {
   await openAudit('Baifang5'); await audit('66-baifang-txi-confirm'); await shot('66-baifang-txi-confirm'); await click('btn_over'); await sleep(150);
   await openAudit('Baifang7'); await audit('67-baifang-js-confirm'); await shot('67-baifang-js-confirm'); await click('btn_over'); await sleep(150);
 
+  // ===== 拍卖会：主窗口 / 勾选竞拍 / 结果（进入下一场）/ 第 2 场 / 终场结果 / 结束 =====
+  const toggleEv = `(function(){ var hs=window.__og.layers(); var h=hs[hs.length-1]; var els=h.root.querySelectorAll('[data-path$="/New Toggle"]'); for (var i=0;i<els.length;i++){ var e=els[i]; if (e.offsetParent!==null && getComputedStyle(e).display!=='none'){ e.click(); return 'ok'; } } return 'none'; })()`;
+  await openAudit('Paimaihang'); await audit('68-paimaihang'); await shot('68-paimaihang');
+  let tg1 = await ev(toggleEv); if (tg1 !== 'ok') console.log('WARN: 拍卖会无可勾选商品:', tg1);
+  await sleep(180); await audit('69-paimai-checked'); await shot('69-paimai-checked');
+  await click('btn_confirm'); await sleep(280); await audit('70-paimai-result1'); await shot('70-paimai-result1');
+  await click('btn_exit'); await sleep(280); await audit('71-paimaihang-stage2'); await shot('71-paimaihang-stage2');
+  let tg2 = await ev(toggleEv); if (tg2 !== 'ok') console.log('WARN: 拍卖会第2场无可勾选商品:', tg2);
+  await sleep(180); await audit('71b-paimai-checked2'); await shot('71b-paimai-checked2');
+  await click('btn_confirm'); await sleep(280); await audit('72-paimai-result2'); await shot('72-paimai-result2');
+  await click('btn_exit'); await sleep(300); await audit('73-paimai-after'); await shot('73-paimai-after');
+
   // 输出报告
   let total = 0;
   for (const tag in report) {

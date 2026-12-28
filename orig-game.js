@@ -251,6 +251,14 @@
       case 14: return '锻造' + d.days + '天，得到' + d.val.map(function (v) { return itemStr(v.name, v.grade) + 'x' + v.num; }).join('、');
       case 100: return '发放月俸' + showVal(d.val) + '灵石';
       case 201: return '本月储物戒宝物效果 修为+' + d.xiuwei + ' 灵石+' + d.lingshi;
+      case 104: {
+        var dl = (d.val && d.val[0]) || [0, 0], its = (d.val && d.val[1]) || [];
+        var s104 = '本次拍卖消耗';
+        if (dl[0] > 0) s104 += ' ' + dl[0] + '灵石';
+        if (dl[1] > 0) s104 += ' ' + dl[1] + '仙玉';
+        s104 += '得到' + its.map(function (it) { return '[' + kindText(it.kind, it.pin) + ']' + itemStr(it.name, it.grade) + '*' + it.num; }).join('，');
+        return s104;
+      }
       case 'renwu': return '耗时' + d.days + '天，处理' + (d.ok + d.fail) + '项宗门任务，' + d.ok + '项成功、' + d.fail + '项失败，获得' + d.gx + '贡献、' + d.ls + '灵石';
       case 'tip': return d.text;
     }
@@ -408,7 +416,7 @@
     h.setText('node_use_days/label_min', '1天');
     h.setText('node_use_days/label_max', S.actInfo.totalDays + '天');
     h.setText('node_use_days/label_cur', '本次' + key + '1天');
-    h.setText('node_use_days/label_des', ({ 1: '进入藏经阁可获得功法', 2: '修炼时间越长，获得修为越多', 3: '进入时间越长，越容易发现极品灵兽', 4: '采药时间越长，收获越多' })[a.form] || '');
+    h.setText('node_use_days/label_des', ({ 1: '进入藏经阁可获得功法', 2: '修炼时间越长，获得修为越多', 3: '进入时间越长，越容易发现极品灵兽', 4: '采药时间越长，收获越多', 7: '进入拍卖会可参与竞拍' })[a.form] || '');
     ud.style.display = '';
   }
   function showUseDays2(a) {
@@ -416,7 +424,7 @@
     PEND = { act: a };
     h.setText('node_use_days2/label_title', a.name);
     h.setText('node_use_days2/lay_des/label_cur/label_cur', '每次耗时' + a.days + '天');
-    h.setText('node_use_days2/lay_des/label_des/label_des', ({ 1: '进入藏经阁可获得功法', 2: '修炼时间越长，获得修为越多', 3: '进入时间越长，越容易发现极品灵兽', 4: '采药时间越长，收获越多' })[a.form] || '');
+    h.setText('node_use_days2/lay_des/label_des/label_des', ({ 1: '进入藏经阁可获得功法', 2: '修炼时间越长，获得修为越多', 3: '进入时间越长，越容易发现极品灵兽', 4: '采药时间越长，收获越多', 7: '进入拍卖会可参与竞拍' })[a.form] || '');
     ud.style.display = '';
   }
 
@@ -426,6 +434,7 @@
     if (a.form === 12) return startLeitai(a);
     if (a.form === 18) return startXddh(a);
     if (a.form === 19) return startBaifang(a);
+    if (a.form === 7 && S.pmhInfo && S.pmhInfo.state === 1) return startPaimaihang(a);
     if (E.UNSUPPORTED[a.form]) return msg('未复刻', '「' + E.UNSUPPORTED[a.form] + '」在原版依赖 NPC / 独立子系统，本次复刻未包含（点击不消耗天数）。');
     if (a.form === 5) return winLiandf1(a);
     if (a.form === 6) return winDuanzaofan1(a);
@@ -451,6 +460,7 @@
       res = E.startAction(S, a.id, { days: days }); if (!res.ok) return msg('提示', res.msg);
       save(); var w4 = winCaiyao(res); refreshHall(); return w4;
     }
+    if (a.form === 7) return startPaimaihang(a);
     msg('提示', '该行动尚未接入');
   }
   function finishActRefresh() { save(); refreshHall(); }
@@ -2176,6 +2186,111 @@
     return h;
   }
 
+  /* ================= 拍卖会：WPaimaihang（主窗口）/ WPaimaihang1（拍卖结果） ================= */
+  function startPaimaihang(a) {
+    var r = E.pmhEnter(S, a.id); if (!r.ok) return msg('提示', r.msg);
+    save(); var h = winPaimaihang(a); refreshHall(); return h;
+  }
+  function winPaimaihang(a) {
+    var h = addLayer('WPaimaihang');
+    var st = E.pmhStage(S);
+    var cards = st.cards.map(function (c) { return { c: c, checked: false }; });
+    var content = h.find('WPaimaihang/node_reward/New ScrollView/view/content');
+    var svView = h.find('WPaimaihang/node_reward/New ScrollView/view'); svView.style.overflowY = 'auto'; svView.style.overflowX = 'hidden';
+    var els = Array.prototype.filter.call(content.children, function (x) { return x.classList && x.classList.contains('og-node'); });
+    var curCost = [0, 0];
+    function bal(t) { return t === 2 ? S.base.lingshi : S.base.xianyu; }
+    function afford(it) {
+      var c = it.c, idx = c.needType === 2 ? 0 : 1;
+      return it.checked || bal(c.needType) >= curCost[idx] + c.needVal;
+    }
+    function refresh() {
+      curCost = [0, 0];
+      cards.forEach(function (it) { if (it.checked) curCost[it.c.needType === 2 ? 0 : 1] += it.c.needVal; });
+      cards.forEach(function (it, i) {
+        var el = els[i]; if (!el) return;
+        var can = afford(it);
+        var tg = qp(el, 'New Toggle');
+        if (tg) {
+          tg.style.display = can ? '' : 'none';
+          tg.style.pointerEvents = can ? 'auto' : 'none';
+          tg.style.cursor = can ? 'pointer' : 'default';
+          var ck = q(tg, 'checkmark'); if (ck) ck.style.display = it.checked ? '' : 'none';
+        }
+        var topProb = Array.prototype.filter.call(el.children, function (x) { return x.dataset && x.dataset.name === 'label_prob'; })[0];
+        if (topProb) { topProb.style.display = can ? 'none' : ''; if (!can) setLabel(topProb, it.c.needType === 2 ? '灵石不足' : '仙玉不足'); }
+      });
+      var totOn = curCost[0] > 0 || curCost[1] > 0, lsOn = curCost[0] > 0, xyOn = curCost[1] > 0;
+      h.show('node_total', totOn);
+      [['node_total/lay_total/label_ls', lsOn], ['node_total/lay_total/spr_ls', lsOn], ['node_total/lay_total/label_xy', xyOn], ['node_total/lay_total/spr_xy', xyOn]].forEach(function (p) { h.show(p[0], p[1]); });
+      if (lsOn) setLabel(h.find('node_total/lay_total/label_ls'), ' ' + showVal(curCost[0]));
+      if (xyOn) setLabel(h.find('node_total/lay_total/label_xy'), ' ' + showVal(curCost[1]));
+      var bc = h.find('WPaimaihang/btn_confirm');
+      bc.style.opacity = totOn ? 1 : 0.5; bc.style.pointerEvents = totOn ? 'auto' : 'none'; bc.style.cursor = totOn ? 'pointer' : 'default';
+      relayout(h);
+    }
+    cards.forEach(function (it, i) {
+      var el = els[i]; if (!el) return;
+      var c = it.c;
+      setRich(qp(el, 'node_gf/label_name'), '<u>' + itemStr(c.item.name, c.item.grade) + '</u>x' + c.num);
+      setLabel(qp(el, 'node_gf/label_pin'), kindText(c.item.kind, c.item.pin));
+      setLabel(qp(el, 'node_gf/lay_cost/label_cost'), showVal(c.needVal));
+      var sls = qp(el, 'node_gf/lay_cost/spr_ls'), sxy = qp(el, 'node_gf/lay_cost/spr_xy');
+      if (sls) sls.style.display = c.needType === 2 ? '' : 'none';
+      if (sxy) sxy.style.display = c.needType === 3 ? '' : 'none';
+      setLabel(qp(el, 'node_gf/label_prob'), '成功率' + c.rate + '%');
+      var tg = qp(el, 'New Toggle');
+      if (tg) tg.addEventListener('click', function (ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        if (!afford(it)) return;
+        it.checked = !it.checked;
+        refresh();
+      });
+    });
+    setLabel(h.find('node_reward/label_title'), '第' + st.stage + '场');
+    setRich(h.find('node_reward/label_des/label_des'), st.nextState ? itemStr(st.nextState.name, st.nextState.grade) + '可参加第' + (st.stage + 1) + '场' : '');
+    var bn = h.find('WPaimaihang/btn_next');
+    bn.style.display = st.nextState ? '' : 'none';
+    bn.style.opacity = st.canNext ? 1 : 0.5; bn.style.pointerEvents = st.canNext ? 'auto' : 'none'; bn.style.cursor = st.canNext ? 'pointer' : 'default';
+    h.on('btn_confirm', function () {
+      var picks = cards.filter(function (it) { return it.checked; }).map(function (it) { return it.c; });
+      if (!picks.length) return;
+      var r = E.pmhConfirm(S, picks); if (!r.ok) return msg('提示', r.msg);
+      save(); removeLayer(h); winPaimaihang1(a, r); refreshHall();
+    });
+    h.on('btn_next', function () {
+      if (!st.canNext) return;
+      var r = E.pmhNext(S); if (!r.ok) return msg('提示', r.msg);
+      save(); removeLayer(h); winPaimaihang(a); refreshHall();
+    });
+    h.on('btn_exit', function () {
+      E.pmhExit(S); save(); removeLayer(h); refreshHall();
+    });
+    refresh();
+    return h;
+  }
+  function winPaimaihang1(a, r) {
+    var h = addLayer('WPaimaihang1');
+    setLabel(h.find('node_gf/label_des'), r.labelDes);
+    var cont = h.find('WPaimaihang1/node_gf/node_layout');
+    var slots = Array.prototype.filter.call(cont.children, function (x) { return x.classList && x.classList.contains('og-node'); });
+    slots.forEach(function (slot, i) {
+      var res = r.results[i];
+      if (!res) { slot.style.display = 'none'; return; }
+      slot.style.display = '';
+      setRich(qp(slot, 'lay_item/label_name'), res.text);
+      var ls = qp(slot, 'lay_item/spr_ls'), xy = qp(slot, 'lay_item/spr_xy');
+      if (ls) ls.style.display = (!res.win && res.needType === 2) ? '' : 'none';
+      if (xy) xy.style.display = (!res.win && res.needType === 3) ? '' : 'none';
+    });
+    h.on('btn_exit', function () {
+      removeLayer(h);
+      if (r.final) refreshHall(); else { winPaimaihang(a); refreshHall(); }
+    });
+    relayout(h);
+    return h;
+  }
+
   /* ---------------- 窗口注册表 ---------------- */
   var WINS = { WXinxi: winXinxi, WGongfa: winGongfa, WLingshou: function () { winBagList('ls'); }, WLingqi: function () { winBagList('lq'); }, WDanyao: winDanyao, WChuwj: winChuwj, WZongmen: winZongmen, WHurt: winHurt, WJiaowang: winJiaowang };
 
@@ -2277,6 +2392,16 @@
         var hbf = winBaifang1(ba);
         if (kind === 'BaifangPick') { target.jq = -600; return openBaifangPicker(function () { }); }
         return hbf;
+      }
+      if (kind === 'Paimaihang') {
+        // 用结丹初期（可参加 2 场）展示：首场可「下一场」+ 竞拍 → 结果「进入下一场」→ 回到第 2 场（终场）
+        S.base.state = 9; S.base.lingshi = Math.max(S.base.lingshi || 0, 500000000); S.base.xianyu = Math.max(S.base.xianyu || 0, 500000);
+        S.pmhInfo = { rwd: [], state: 0, count: 0, isJp: false };
+        if (S.actInfo.actList.indexOf(922) < 0) S.actInfo.actList.push(922);
+        S.actInfo.totalDays = 30;
+        var pa = D.actions.filter(function (x) { return x.id === 922; })[0];
+        E.pmhEnter(S, 922);
+        return winPaimaihang(pa);
       }
       if (kind === 'Tufa') {
         if (!S.role.list.length) E.initNewRole(S, 1, 1, S.zm.zmid);

@@ -169,3 +169,12 @@ node tools/prefab_list.mjs WGongfa                        # 只列带文字/按�
   - 结果弹窗 `WBaifang2`：`label_title` = 问候/切磋/结拜/挑衅/偷袭/击杀，`node_res/label_res` = `bfDo` 生成的富文本（含 `<color=#36A800>` 或 `#f53838>` 的交情变化、受伤文本、`bfShowVal` 数字格式）；`btn_over` 关闭。
 - `bfDo` 六种行为（围栏在引擎，按钮只调用）：与原版逐行对应；其中切磋胜负同玄榜胜率（`Math.random() < t`，t=-1/0.2/0.5/1.1）；切磋/结拜双方战力增加同时加 `S.base.power`（原版 `getTableAward([5, s])`）；偷袭/击杀共用随机受伤等级与折损（w<50 轻伤 10%、w<80 重伤 20%、否则致命伤 30%）；击杀成功不改交情，失败 −50。
 - 自检：auditOpen 新增 `Baifang6 / Baifang1 / BaifangPick / Baifang5 / Baifang7`；og_audit 步骤 59~67（审计时给首个候选设 jq=150、次数 3 以覆盖多分支）；`test_engine.mjs` 追加拜访断言块。审计 96 状态 0 违规 0 JS 异常。
+
+
+## 13. 第九轮：拍卖会（WPaimaihang / WPaimaihang1）
+
+- 数据：`D.pmh`（65 行 `{id,num,award:[类型,kind,pin,数量],need:[2|3,值],rate}`）；`D.lucky`（按 `type` 分组，`type=3` 为拍卖成功率加成：气运区间 → `rate/100`）。
+- 引擎：`S.pmhInfo = {rwd, state, count, isJp}`（`newState`/`rollActions` 重置）；`pmhEnter(S,922)` 首次进入 `state 0→1` 且 `totalDays -= 3`（对齐 `WPaimaihang.init`；第二次进不扣）；`pmhStage(S)` 每次显示主窗口都重抽 6 张卡（该场 `xxrs_pmh` 池每张独立随机抽一行 + `randAward` 按 `kind_pin` 抽物品，按 `need[1]` 升序）；`pmhConfirm(S,picks)` 先扣总额（对齐 `btn_confirm` 的 `lostTableNeed`），再 `count++`，逐张按 `Math.random() < rate/100 + pmhLuckyRate` 判成败：成功 `pmhGrant(type,id,num)` 入包并记 `rwd`，失败 `pmhGrant(needType,needVal)` 返还；`count >= pmhMax` 为终场：`label_des` 按原版（count>=5 用「本次拍卖会结束,离开拍卖会」，否则「当前境界无法进入下一场，离开拍卖会」），`pmhEndAct` 写日志 key 104（`本次拍卖消耗 N灵石 M仙玉得到[玄级下品]名字*N`）并 `endAct(0)`；`pmhNext(S)` 仅在 `count+1 < pmhMax` 时 `count++`；`pmhExit(S)` 进行中退出直接结算（`dealRwd` + 重置 + `endAct(0)`）。
+- 原版细节对齐：原版 `dealRwd` 中 `d[a[0]] += a[1]`（`a[0]` 为 `[costIdx, amount]` 数组）存在 NaN 隐患，这里按意图改为按 `costIdx` 累加消耗并合并同 id 物品；`WPaimaihang` 的 `New ScrollView` 在渲染器里默认不裁剪，UI 给 `view` 设 `overflowY:auto` 恢复滚动；卡内勾选态用原版 `New Toggle` 节点 + `checkmark` 角标，DOM 点击事件挂在 `New Toggle` 上并设 `pointerEvents`；`label_prob` 同后缀两个节点（`node_gf/label_prob` 为成功率、卡根 `label_prob` 为余额不足提示），余额不足提示用直接子节点定位。
+- 入口：form 7（922）首次点击走 `showUseDays2` 确认；`execAction` 分支 `startPaimaihang`；进行中（`state==1`）点行动卡直接回主窗口。
+- 自检：引擎测试补齐 6 卡/扣款/入包/失败返还/终场/下一场/气运加成；审计新增 68~73（主窗口、勾选、第 1 场结果、第 2 场、终场结果、回大厅），共 103 状态 0 违规 0 JS 异常。

@@ -53,7 +53,7 @@
       role: { list: [], obj: {} },
       tfData: null, pendingJw: null,
       xb: { state: 0, role: [], curRole: 0 }, xbjl: { list: [] }, lt: { role: [], idx: 0, first: false }, xd: null,
-      bfInfo: { role: 0, state: 0, count: 0 },
+      bfInfo: { role: 0, state: 0, count: 0 }, pmhInfo: { rwd: [], state: 0, count: 0, isJp: false },
       gf: { list: [], first: false, power: 0 },
       ls: { list: [], power: 0, point: 0, add: 0 },
       lq: { list: [], power: 0 },
@@ -185,6 +185,7 @@
     ai.useList = []; ai.pending = null; ai.totalDays = 30;
     S.xd = xdBlank(); // 原版：新月份重置仙道大会进度（initXdInfo）
     S.bfInfo = { role: 0, state: 0, count: 0 }; // 原版：新月份重置拜访状态（dealActInfo）
+    S.pmhInfo = { rwd: [], state: 0, count: 0, isJp: false }; // 原版：新月份重置拍卖会（initPmhInfo）
     var picked = [], locked = null;
     for (var l = 0; l <= b.zmlv; l++) {
       var rows = D.actions.filter(function (a) { return a.zm_level === l; });
@@ -780,7 +781,7 @@
 
   /* ---------------- 行动入口 ---------------- */
   var UNSUPPORTED = {
-    7: '拍卖会', 9: '游历', 10: '宗门试炼', 11: '秘境', 13: '藏宝阁', 14: '宗门产业',
+    9: '游历', 10: '宗门试炼', 11: '秘境', 13: '藏宝阁', 14: '宗门产业',
     16: '深渊魔窟', 17: '宗门禁地'
   };
 
@@ -1559,6 +1560,124 @@
     return { ok: true, kind: kind, title: '击杀', win: false, hurt: h2.k, loss: h2.l, text: pop('拜访[a%]b%c%，对q%进行击杀，虽击杀失败，但对方受到e%战力降低d%，后侥幸让q%逃跑，俩人交情k%', pre.concat([bfHurtText(h2.k), bfShowVal(h2.l), '-50'])) };
   }
 
+  /* ---------------- 拍卖会（WPaimaihang 主窗口 / WPaimaihang1 结果；xxrs_pmh + xxrs_lucky[3]） ---------------- */
+  function pmhRow() { return D.actions.filter(function (x) { return x.form === 7; })[0] || null; }
+  function pmhMax(S) { var st = D.states[(S.base.state || 1) - 1] || D.states[0]; return st.pmh_num || 1; }
+  function pmhLuckyRate(S) { // 原版 getLuckyRate(3)：气运落在 xxrs_lucky[type=3] 区间 → 成功率加成（小数）
+    var rows = D.lucky[3] || [];
+    for (var i = 0; i < rows.length; i++) { var r = rows[i]; if (r.lucky1 <= S.base.lucky && r.lucky2 >= S.base.lucky) return r.rate / 100; }
+    return 0;
+  }
+  function pmhTables(type) {
+    return type === 11 ? [D.gongPool, D.gong] : type === 12 ? [D.lingcPool, D.lingc] : type === 13 ? [D.zhucPool, D.zhuc] : type === 14 ? [D.lingqPool, D.lingq] : type === 15 ? [D.shouPool, D.shou] : [null, null];
+  }
+  function pmhRandAward(award) { // 原版 randAward：按 award[0] 选表、kind_pin 分组随机一件
+    var tb = pmhTables(award[0]); if (!tb[0]) return null;
+    var id = U.pick(tb[0][award[1] + '_' + award[2]] || []); if (id == null) return null;
+    var o = tb[1][id]; if (!o) return null;
+    return { type: award[0], id: id, name: o.name, kind: o.kind, pin: o.pin, grade: o.grade };
+  }
+  function pmhGrant(S, type, id, num) { // 原版 getTableAward：2 灵石 / 3 仙玉 / 11 功法 / 12 灵草 / 13 筑材 / 14 灵器 / 15 灵兽
+    num = num || 1;
+    if (type === 2) { S.base.lingshi += id; return; }
+    if (type === 3) { S.base.xianyu += id; return; }
+    if (type === 11) { for (var i = 0; i < num; i++) addGong(S, id); return; }
+    if (type === 12 || type === 13) { addCl(S, type === 12 ? 'lc' : 'zc', id, num); return; }
+    if (type === 14) { for (var j = 0; j < num; j++) addLq(S, id); return; }
+    if (type === 15) { for (var k = 0; k < num; k++) addLs(S, id); return; }
+  }
+  // WPaimaihang.init：首次进入扣 3 天并置 state=1（再次进入当前拍卖会不重复扣）
+  function pmhEnter(S, actionId) {
+    var a = D.actions.filter(function (x) { return x.id === actionId; })[0];
+    if (!a || a.form !== 7) return { ok: false, msg: '未知行动' };
+    if (S.actInfo.actList.indexOf(actionId) < 0) return { ok: false, msg: '本月行动列表中已无此项' };
+    if (!S.pmhInfo) S.pmhInfo = { rwd: [], state: 0, count: 0, isJp: false };
+    if (S.pmhInfo.state !== 1) {
+      if ((S.actInfo.totalDays || 0) < (a.days || 3)) return { ok: false, msg: '本月剩余行动天数不足' };
+      S.pmhInfo.state = 1; S.pmhInfo.count = 0; S.pmhInfo.rwd = []; S.pmhInfo.isJp = false;
+      S.actInfo.totalDays -= (a.days || 3);
+    }
+    S.actInfo.curAction = a;
+    return { ok: true, first: true };
+  }
+  // WPaimaihang.dealShowData：当前场（第 count+1 场）6 张商品卡（每卡独立从该场商品池抽一行，按 need 升序）
+  function pmhStage(S) {
+    var info = S.pmhInfo || (S.pmhInfo = { rwd: [], state: 0, count: 0, isJp: false });
+    var e = info.count + 1, max = pmhMax(S);
+    var rows = D.pmh.filter(function (r) { return r.num === e; });
+    var picks = [];
+    for (var i = 0; i < 6; i++) { var r = U.pick(rows); if (r) picks.push(r); }
+    picks.sort(function (x, y) { return x.need[1] - y.need[1]; });
+    var cards = picks.map(function (r) {
+      var it = pmhRandAward(r.award) || { type: r.award[0], id: 0, name: '未知物品', kind: r.award[1], pin: r.award[2], grade: 1 };
+      return { item: it, needType: r.need[0], needVal: r.need[1], rate: r.rate, type: r.award[0], num: r.award[3] || 1 };
+    });
+    var next = D.states.filter(function (x) { return x.pmh_num === info.count + 2; })[0] || null;
+    return { stage: e, max: max, cards: cards, nextState: next ? { id: next.id, name: next.name, grade: next.grade } : null, canNext: e < max };
+  }
+  // 原版 WPaimaihang.endAct：dealRwd（写日志 104）→ initPmhInfo → endAct(0)（移除行动、触发行动事件）
+  function pmhEndAct(S) {
+    var info = S.pmhInfo || { rwd: [], state: 0, count: 0, isJp: false };
+    var dialogText = '';
+    if (info.isJp) {
+      var d = [0, 0], items = [];
+      info.rwd.forEach(function (rw) {
+        d[rw.costIdx] += rw.cost;
+        var f = items.filter(function (x) { return x.key === rw.item.key && x.id === rw.item.id; })[0];
+        if (f) f.num += rw.item.num; else items.push({ key: rw.item.key, id: rw.item.id, num: rw.item.num, name: rw.item.name, grade: rw.item.grade, kind: rw.item.kind, pin: rw.item.pin });
+      });
+      dialogText = '本次拍卖消耗' + (d[0] > 0 ? ' ' + d[0] + '灵石' : '') + (d[1] > 0 ? ' ' + d[1] + '仙玉' : '') + '得到' + items.map(function (it) {
+        return '[' + KIND_TXT[it.kind - 1] + '级' + PIN_TXT[it.pin - 1] + ']' + itemStrCls(it.name, it.grade) + '*' + it.num;
+      }).join('，');
+      pushDialog(S, { key: 104, val: [d, items] });
+    }
+    S.pmhInfo = { rwd: [], state: 0, count: 0, isJp: false };
+    var a = pmhRow();
+    if (a && S.actInfo.actList.indexOf(a.id) >= 0) { S.actInfo.curAction = a; endAct(S, 0); }
+    return dialogText;
+  }
+  var KIND_TXT = ['黄', '玄', '地', '天', '帝'], PIN_TXT = ['下品', '中品', '上品', '极品', '变异'];
+  // WPaimaihang.btn_confirm → WPaimaihang1.init：扣款 → count++ → 逐张判定（成功发奖并记 rwd，失败返还）→ 终场 endAct
+  function pmhConfirm(S, picks) {
+    var info = S.pmhInfo;
+    if (!info || info.state !== 1) return { ok: false, msg: '当前不在拍卖会中' };
+    if (!picks || !picks.length) return { ok: false, msg: '请先选择要竞拍的物品' };
+    var cost = [0, 0];
+    picks.forEach(function (c) { cost[c.needType === 2 ? 0 : 1] += c.needVal; });
+    if (cost[0] > S.base.lingshi) return { ok: false, msg: '灵石不足' };
+    if (cost[1] > S.base.xianyu) return { ok: false, msg: '仙玉不足' };
+    S.base.lingshi -= cost[0]; S.base.xianyu -= cost[1];
+    info.count++;
+    info.isJp = true;
+    var lucky = pmhLuckyRate(S);
+    var results = picks.map(function (c) {
+      var win = Math.random() < c.rate / 100 + lucky;
+      if (win) {
+        pmhGrant(S, c.type, c.item.id, c.num);
+        info.rwd.push({ costIdx: c.needType - 2, cost: c.needVal, item: { key: c.type, id: c.item.id, num: c.num, name: c.item.name, grade: c.item.grade, kind: c.item.kind, pin: c.item.pin } });
+      } else pmhGrant(S, c.needType, c.needVal, 1);
+      return { win: win, needType: c.needType, needVal: c.needVal, name: c.item.name, grade: c.item.grade, num: c.num, text: '竞拍' + itemStrCls(c.item.name, c.item.grade) + '*' + c.num + (win ? '成功' : '失败返还' + c.needVal) };
+    });
+    var max = pmhMax(S), count = info.count, final = count >= max;
+    var labelDes = final ? (count >= 5 ? '本次拍卖会结束,离开拍卖会' : '当前境界无法进入下一场，离开拍卖会') : '进入下一场';
+    var dialogText = '';
+    if (final) { info.state = 2; dialogText = pmhEndAct(S); }
+    return { ok: true, results: results, labelDes: labelDes, final: final, count: count, max: max, dialogText: dialogText };
+  }
+  function pmhNext(S) { // WPaimaihang.btn_next：count++ 进入下一场
+    var info = S.pmhInfo;
+    if (!info || info.state !== 1) return { ok: false, msg: '当前不在拍卖会中' };
+    if (info.count + 1 >= pmhMax(S)) return { ok: false, msg: '当前境界无法进入下一场' };
+    info.count++;
+    return { ok: true };
+  }
+  function pmhExit(S) { // WPaimaihang.btn_exit：进行中退出 → endAct；否则无操作
+    var info = S.pmhInfo;
+    if (!info || info.state !== 1) return { ok: true, ended: false };
+    info.state = 2;
+    return { ok: true, ended: true, dialogText: pmhEndAct(S) };
+  }
+
   /* ---------------- 玩家公开快照（在线排行榜/擂台/拜访等公共数据的最小集合；格式见 docs/snapshot-format.md） ---------------- */
   function publicSnapshot(S, extra) {
     extra = extra || {};
@@ -1606,7 +1725,8 @@
     xbEnsure: xbEnsure, xbFight: xbFight, xbBuildRoles: xbBuildRoles, xbWinChance: xbWinChance, xbjlList: xbjlList, claimXbjl: claimXbjl, beginZeroAct: beginZeroAct,
     ltGetRole: ltGetRole, ltEnsure: ltEnsure, ltIgnore: ltIgnore, ltFight: ltFight, leitRow: leitRow,
     xdStart: xdStart, xdNext: xdNext, xdFight: xdFight, xdGrant: xdGrant, xdAwardInfo: xdAwardInfo, xdClose: xdClose, xdEnsure: xdEnsure, xdGetXtRole: xdGetXtRole, xdRow: xdRow, xdIsOver: xdIsOver,
-    bfStart: bfStart, bfConfirm: bfConfirm, bfCancel: bfCancel, bfClose: bfClose, bfSetRole: bfSetRole, bfRefresh: bfRefresh, bfList: bfList, bfBtns: bfBtns, bfInfoOf: bfInfoOf, bfTxiChance: bfTxiChance, bfJsChance: bfJsChance, bfDo: bfDo, BF_COST: BF_COST,
+    bfStart: bfStart, bfConfirm: bfConfirm, bfCancel: bfCancel, bfClose: bfClose, bfSetRole: bfSetRole, bfRefresh: bfRefresh, bfList: bfList, bfBtns: bfBtns, bfInfoOf: bfInfoOf, bfTxiChance: bfTxiChance, bfJsChance: bfJsChance, bfDo: bfDo, 
+    pmhEnter: pmhEnter, pmhStage: pmhStage, pmhConfirm: pmhConfirm, pmhNext: pmhNext, pmhExit: pmhExit, pmhLuckyRate: pmhLuckyRate, pmhMax: pmhMax,BF_COST: BF_COST,
     applyTufaChoice: applyTufaChoice, eventContent: eventContent, publicSnapshot: publicSnapshot,
     addGong: addGong, addLs: addLs, addLq: addLq, addCl: addCl, addDy: addDy,
     UNSUPPORTED: UNSUPPORTED

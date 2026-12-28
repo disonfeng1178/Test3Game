@@ -84,11 +84,18 @@ python3 -m http.server 8123
 - 行动入口：form 19（934，第 121 月起每 3 个月，耗时 3 天）→ `startBaifang`：`state==0` 时打开 `WBaifang6` 确认（取消不扣天、不消耗行动），确认后扣 3 天并开 `WBaifang1`；已确认过（本月 `count>0` 保留在行动池）直接进 `WBaifang1`。
 - 界面：`WBaifang1` 未选人时只显示「+」按钮（`node_info1/btn_add`）→ `WYouli2` 选人（本宗/修真界页签、6 种排序下拉、4 列网格卡片：头像/名字[性别]/拜访按钮，`btn_1/btn_2` 隐藏）；选定后显示原版角色卡（头像、名字、战力、气运、交情、境界、灵根、宗门+职位、关系）与行动次数、+1 次（5 仙玉）和六个行为按钮（无次数/已陨落/已结拜/仙玉不足时按原版置灰不可点）；`问候/挑衅` 直接出 `WBaifang2` 结果；`切磋/结拜` 先出 `WBaifang3/4` 确认；`偷袭/击杀` 先出 `WBaifang5/7`（显示当前成功率）确认，确定后 `WBaifang2` 弹窗显示结果文案；退出时 `bfClose` 结算。
 - 自检：`test_engine.mjs` 新增拜访断言（首次确认扣 3 天/次数 1、再次进入不再确认、本宗/外宗选人过滤陨落、六种行为与前置条件、切磋胜/战力增加、结拜与结拜后限制、偷袭成败/自身受伤、击杀成功/本宗不可击杀、仙玉刷新、退出时 count>0 保留行动 / count=0 移除、新月份重置）；`og_audit.mjs` 扩到 96 个画面状态（进入确认、空态、选人窗口、拜访面板、问候结果、切磋确认/结果、挑衅结果、偷袭/击杀确认），0 违规 0 JS 异常。
-- 仍未复刻（按建议顺序继续）：拍卖会（`WPaimaihang*`）→ 游历（`WYouli*`）→ 秘境（`WMijing*`）→ 宗门试炼（`WZongmensl*`）→ 藏宝阁（`WCangbaoge*`）→ 宗门产业（`WZongmenchanye*`）→ 深渊魔窟（`WSymk*`）→ 宗门禁地（`WZmjd*`）。
+**第八轮已补：拍卖会（`WPaimaihang` 竞拍主窗口 / `WPaimaihang1` 拍卖结果）**
+
+- 数据：`xxrs_pmh` 65 行（`num` 1~5 场，每场商品池 13 行：`award` 为 `类型|kind|pin|数量`，类型 11 功法/12 灵草/13 筑材/14 灵器/15 灵兽；`need` 为 `2|灵石` 或 `3|仙玉`；`rate` 成功率）；`xxrs_state.pmh_num` 决定可参加场数（练气~筑基 1 场、结丹~元婴 2 场、化神~炼虚 3 场、合体~大乘 4 场、渡劫 5 场）；`xxrs_lucky[type=3]` 气运对拍卖成功率的加成（气运 1~80 +2%、81~100 +4% … 501~99999 +46%）。
+- 引擎（`pmhEnter / pmhStage / pmhConfirm / pmhNext / pmhExit / pmhLuckyRate / pmhMax`，`S.pmhInfo={rwd,state,count,isJp}` 新月份重置）：`pmhEnter` 对齐 `WPaimaihang.init`——首次进入 `state=1` 并扣 3 天（进行中再次进入不重复扣）；`pmhStage` 对齐 `dealShowData`——当前场（`count+1`）6 张商品卡各自从该场商品池随机抽一行、按竞拍需求升序、`randAward` 按 `kind_pin` 抽真实物品，`nextState` 取 `pmh_num===count+2` 的境界行；`pmhConfirm` 对齐 `btn_confirm`+`WPaimaihang1.init`——校验余额→扣灵石/仙玉→`count++`→逐张按 `rate/100 + luckyRate(3)` 判定：成功发放物品（`getTableAward`：功法入功法列表、灵草/筑材入背包、灵器/灵兽入列表）并记入 `rwd`，失败原路返还→若 `count >= pmh_num` 为终场：`label_des` 为「本次拍卖会结束,离开拍卖会」（`count>=5`）或「当前境界无法进入下一场，离开拍卖会」，随后 `dealRwd`（汇总消耗与物品写日志 key 104）→ 重置 `pmhInfo` → `endAct(0)` 移除行动并触发 20% 行动事件（与玄榜/擂台共用 0 天结算）；非终场 `label_des='进入下一场'`；`pmhNext` 对齐 `btn_next`（`count+1 < pmh_num` 时 `count++` 跳到下一场，否则禁用）；`pmhExit` 对齐 `btn_exit`（进行中退出即结算并移除行动）。
+- 行动入口：form 7（922，第 25 月起每 4 个月，耗时 3 天、`only_m`）→ 首次点行动卡走原版 `showUseDays2` 确认框（「进入拍卖会可参与竞拍」）→ `startPaimaihang`；本月拍卖会进行中再次点卡直接回到 `WPaimaihang`。
+- 界面：`WPaimaihang` 原版主窗口——标题「第 N 场」、下档境界提示「XX可参加第 N+1 场」、`New ScrollView` 可滚动 3×2 商品卡（可点击的富文本下划线物品名「名字x数量」、品阶「黄/玄/地/天/帝级·下品~变异」、竞拍需 `showVal` 金额 + 灵石/仙玉图标、成功率；勾选后显示原版勾选角标与底部「本场竞拍累计需 N 灵石 N 仙玉」；余额不足时隐藏勾选框显示「灵石不足/仙玉不足」，已选中的仍可取消）、`离开/竞拍/下一场`（竞拍无勾选时置灰；下一场到上限时置灰）；`WPaimaihang1` 拍卖结果——原版结果面板、每张中拍/失败条目（成功「竞拍XX*N成功」；失败「竞拍XX*N失败返还N」+ 灵石/仙玉图标）、底部「进入下一场 / 本次拍卖会结束,离开拍卖会 / 当前境界无法进入下一场，离开拍卖会」与确定按钮（非终场回主窗口下一场，终场回大厅）。
+- 自检：`test_engine.mjs` 新增拍卖会断言（首次进入扣 3 天、6 张卡/升序/真实物品、余额不足与未勾选拒绝、成功扣款与五种物品入包、成交记录、第 2 场失败返还、终场文案/移除行动/不额外扣天/写日志 104、中途退出、下一场与上限拒绝、气运加成档位）；`og_audit.mjs` 扩到 103 个画面状态（主窗口、勾选与合计、第 1 场结果、第 2 场主窗口、勾选、终场结果、结束回大厅），0 违规 0 JS 异常。
+- 仍未复刻（按建议顺序继续）：游历（`WYouli*`）→ 秘境（`WMijing*`）→ 宗门试炼（`WZongmensl*`）→ 藏宝阁（`WCangbaoge*`）→ 宗门产业（`WZongmenchanye*`）→ 深渊魔窟（`WSymk*`）→ 宗门禁地（`WZmjd*`）。
 
 **多人/社交玩法的实现方案**：见 [`docs/multiplayer-plan.md`](docs/multiplayer-plan.md)（拍卖会/擂台战/玄榜/仙道大会/拜访 的需求拆解、服务端/快照设计、TapTap 小游戏 H5 / TapTap 制造 / TapSDK 三条落地路线与对比）。
 
-**未复刻的原版玩法**：拍卖会、游历、宗门试炼、秘境、藏宝阁、宗门产业、深渊魔窟、宗门禁地，以及天赐宝札/评价/内购等；已实现：藏经阁～宗门任务、NPC 交情/信件/突发事件、玄榜、擂台战、仙道大会、拜访。
+**未复刻的原版玩法**：游历、宗门试炼、秘境、藏宝阁、宗门产业、深渊魔窟、宗门禁地，以及天赐宝札/评价/内购等；已实现：藏经阁～宗门任务、NPC 交情/信件/突发事件、玄榜、擂台战、仙道大会、拜访、拍卖会。
 
 ## 目录
 
@@ -113,7 +120,7 @@ tools/
   build_data.mjs      由 tools/source/tables.json 生成 data.js
   test_engine.mjs     规则引擎自检（通过）
   og_flow.mjs         无头 Chrome 交互自检 + 截图（创建→大厅→练功房→藏经阁→信息→破境→功法）
-  og_audit.mjs        文案/布局越界审计 + 逐屏截图（96 个状态，当前 0 违规）
+  og_audit.mjs        文案/布局越界审计 + 逐屏截图（103 个状态，当前 0 违规）
   shot.mjs            页面截图小工具
   source/             原版 xxrs_* 表、_CCSettings（ccsettings.json）、抽取脚本
 ```
@@ -124,7 +131,7 @@ tools/
 node tools/build_data.mjs       # 重建 data.js
 node tools/test_engine.mjs      # 规则引擎自检 + 24 个月模拟（通过）
 node tools/og_flow.mjs <截图目录>   # 真实浏览器点击整个流程（通过，无 JS 报错）
-node tools/og_audit.mjs <截图目录>  # 文案/布局自检：96 个画面状态，逐行检查文字是否越出节点盒/舞台（当前 0 违规）+ 每屏截图
+node tools/og_audit.mjs <截图目录>  # 文案/布局自检：103 个画面状态，逐行检查文字是否越出节点盒/舞台（当前 0 违规）+ 每屏截图
 node tools/prefab_export.mjs ...   # 重新生成 ui-prefabs.js（需要 APK 解包目录）
 ```
 

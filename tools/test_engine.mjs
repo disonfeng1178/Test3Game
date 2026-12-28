@@ -504,4 +504,73 @@ console.log(`24个月模拟: 境界=${D.states[S5.base.state - 1].name} 战力=$
   console.log('拜访 OK：问候/切磋/结拜/挑衅/偷袭/击杀 六种行为与行动保留规则通过');
 }
 
+// ===== 拍卖会：进入扣天 / 6 张卡 / 余额校验 / 成功发奖 / 失败返还 / 气运加成 / 多场 / 终场结算 =====
+{
+  const SP = E.newState(); E.confirmCandidate(SP, E.rollCandidates(SP)[0], { linggen: 1101, modOn: false });
+  SP.actInfo.actList.push(922); SP.actInfo.totalDays = 30; SP.actInfo.curAction = null;
+  const en = E.pmhEnter(SP, 922);
+  assert.ok(en.ok && SP.pmhInfo.state === 1 && SP.actInfo.totalDays === 27, '首次进入拍卖会扣 3 天');
+  const st = E.pmhStage(SP);
+  assert.ok(st.stage === 1 && st.cards.length === 6, '第 1 场抽 6 张商品卡');
+  for (let i = 1; i < st.cards.length; i++) assert.ok(st.cards[i - 1].needVal <= st.cards[i].needVal, '商品卡按竞拍需求升序');
+  assert.ok(st.cards.every((c) => c.item && c.item.id > 0 && c.rate >= 0 && c.num >= 1), '每张卡有真实物品/成功率/数量');
+  assert.ok(st.nextState && st.nextState.name === '结丹初期', '练气期下一档为结丹初期');
+  assert.equal(st.canNext, false, '练气期仅 1 场，不可下一场');
+  SP.base.lingshi = 0; SP.base.xianyu = 0;
+  assert.equal(E.pmhConfirm(SP, [st.cards[0]]).ok, false, '余额不足时不能竞拍');
+  assert.equal(E.pmhConfirm(SP, []).ok, false, '未勾选不能竞拍');
+  // 结丹初期（可参加 2 场）
+  SP.base.state = 9; SP.base.lingshi = 10000000; SP.base.xianyu = 500; SP.pmhInfo = { rwd: [], state: 0, count: 0, isJp: false }; SP.actInfo.totalDays = 30;
+  SP.actInfo.curAction = null; E.pmhEnter(SP, 922);
+  const st2 = E.pmhStage(SP);
+  assert.equal(st2.canNext, true, '结丹初期可进入第 2 场');
+  assert.ok(st2.nextState && st2.nextState.name === '结丹初期', '下一档境界文案来源 xxrs_state.pmh_num=count+2');
+  const pick = st2.cards[0];
+  const beforeLs = SP.base.lingshi, beforeXy = SP.base.xianyu;
+  const ran = Math.random; Math.random = () => 0;
+  let r1; try { r1 = E.pmhConfirm(SP, [pick]); } finally { Math.random = ran; }
+  assert.ok(r1.ok && r1.results.length === 1 && r1.results[0].win === true && r1.final === false && r1.labelDes === '进入下一场', '第 1 场竞拍成功，进入下一场');
+  assert.equal(SP.pmhInfo.count, 1, '竞拍后场次 +1');
+  if (pick.needType === 2) assert.equal(SP.base.lingshi, beforeLs - pick.needVal, '成功扣灵石'); else assert.equal(SP.base.xianyu, beforeXy - pick.needVal, '成功扣仙玉');
+  if (pick.type === 11) assert.ok(SP.gf.list.some((it) => it.id === pick.item.id), '功法入包');
+  else if (pick.type === 12) assert.equal(SP.lc[pick.item.id].num, pick.num, '灵草入包');
+  else if (pick.type === 13) assert.equal(SP.zc[pick.item.id].num, pick.num, '筑材入包');
+  else if (pick.type === 14) assert.ok(SP.lq.list.some((it) => it.id === pick.item.id), '灵器入包');
+  else if (pick.type === 15) assert.ok(SP.ls.list.some((it) => it.id === pick.item.id), '灵兽入包');
+  const rwdHist = SP.pmhInfo.rwd.length;
+  assert.equal(rwdHist, 1, '成交记录已写入 rwd');
+  // 第 2 场（count=1 → stage 2，自动终场）
+  const st3 = E.pmhStage(SP);
+  assert.equal(st3.stage, 2); assert.equal(st3.canNext, false, '到达境界上限后不能下一场');
+  assert.ok(st3.nextState && st3.nextState.name === '化神初期', '第 2 场后下一档为化神初期');
+  const failCard = st3.cards.filter((c) => c.rate < 100)[0] || st3.cards[0];
+  const before2 = failCard.needType === 2 ? SP.base.lingshi : SP.base.xianyu;
+  const ran2 = Math.random; Math.random = () => 0.9999;
+  let r2; try { r2 = E.pmhConfirm(SP, [failCard]); } finally { Math.random = ran2; }
+  const luck = E.pmhLuckyRate(SP);
+  const expWin = failCard.rate / 100 + luck > 0.9999;
+  assert.equal(r2.results[0].win, expWin, '结果判定符合成功率+气运');
+  if (!expWin) assert.equal(failCard.needType === 2 ? SP.base.lingshi : SP.base.xianyu, before2, '失败全额返还');
+  assert.ok(r2.final === true && r2.labelDes.indexOf('离开拍卖会') >= 0, '第 2 场终场并给出离开文案');
+  assert.ok(!SP.actInfo.actList.includes(922), '终场后行动从列表移除');
+  assert.equal(SP.pmhInfo.state, 0, '拍卖会状态重置');
+  assert.equal(SP.actInfo.totalDays, 27, '结算不再额外扣天');
+  assert.ok(SP.dialog.some((d) => d.key === 104), '终场写入拍卖日志(key 104)');
+  // 中途退出
+  SP.actInfo.actList.push(922); SP.actInfo.totalDays = 27; E.pmhEnter(SP, 922);
+  assert.equal(SP.actInfo.totalDays, 24, '再次进入再扣 3 天');
+  const ex = E.pmhExit(SP); assert.ok(ex.ended && SP.pmhInfo.state === 0 && !SP.actInfo.actList.includes(922), '中途退出结束拍卖会并移除行动');
+  // 下一场（跳过当前场）
+  const SQ = E.newState(); E.confirmCandidate(SQ, E.rollCandidates(SQ)[0], { linggen: 1101, modOn: false });
+  SQ.base.state = 9; SQ.actInfo.actList.push(922); SQ.actInfo.totalDays = 30;
+  E.pmhEnter(SQ, 922);
+  const n1 = E.pmhNext(SQ); assert.ok(n1.ok && SQ.pmhInfo.count === 1 && E.pmhStage(SQ).stage === 2, '下一场：跳到第 2 场');
+  assert.equal(E.pmhNext(SQ).ok, false, '达到可参加场数后不能继续下一场');
+  // 气运加成
+  SP.base.lucky = 81; assert.ok(Math.abs(E.pmhLuckyRate(SP) - 0.04) < 1e-9, '气运 81 落在 xxrs_lucky[type=3] 第二档 → 拍卖成功率 +4%');
+  SP.base.lucky = 501; assert.equal(E.pmhLuckyRate(SP), 0.46, '气运 501~99999 → 成功率 +46%');
+  SP.base.lucky = 999999; assert.equal(E.pmhLuckyRate(SP), 0, '气运超出表区间 → 无加成');
+  console.log('拍卖会 OK：6 卡/' + '2 场；气运加成 ' + luck + '；终场日志 ' + (SP.dialog.length ? '有' : '无'));
+}
+
 console.log('\n全部引擎自检通过 ✔');

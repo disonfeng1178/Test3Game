@@ -124,6 +124,10 @@ D.xbjl = rows('xbjl').map((r) => ({ id: r.id, rank: r.rank, des: r.des, award: r
 D.leit = rows('leit').map((r) => ({ id: r.id, is_appear: r.is_appear, jq1: r.jq1, jq2: r.jq2, shenfen_lv1: r.shenfen_lv1, shenfen_lv2: r.shenfen_lv2, stake: r.stake, content: r.content, jiaow_content1: r.jiaow_content1, jiaow_content2: r.jiaow_content2, award1: r.award1, award2: r.award2 }));
 D.xddh = rows('xddh').map((r) => ({ id: r.id, is_appear: r.is_appear, is_zm: r.is_zm, jq1: r.jq1, jq2: r.jq2, shenfen_lv1: r.shenfen_lv1, shenfen_lv2: r.shenfen_lv2, jiaow_content1: r.jiaow_content1, jiaow_content2: r.jiaow_content2, award1: r.award1, award2: r.award2 }));
 D.xddhJl = rows('xddh_jl').map((r) => ({ id: r.id, shenfen: r.shenfen, award1: r.award1, award2: r.award2, award3: r.award3 }));
+// 拍卖会 / 气运加成（xxrs_pmh 65 行按 num 1..5 分场；xxrs_lucky 按 type 分组，type 3=拍卖成功率加成）
+D.pmh = rows('pmh').map((r) => ({ id: r.id, num: r.num, award: ints(r.award), need: ints(r.need), rate: r.rate }));
+D.lucky = groupBy(rows('lucky'), (r) => r.type);
+for (const k in D.lucky) D.lucky[k] = D.lucky[k].map((r) => ({ lucky1: r.lucky1, lucky2: r.lucky2, rate: r.rate }));
 
 const js = '// 自动生成: node tools/build_data.mjs (数据来源 tools/source/tables.json)\nwindow.GAME_DATA = ' + JSON.stringify(D) + ';\n';
 writeFileSync(join(here, '../data.js'), js);
