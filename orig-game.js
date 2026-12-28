@@ -670,7 +670,7 @@
       // 让内容可滚动：把 content 高度撑开以便原生滚动
       content.style.height = Math.max(890, items.length * 178) + 'px';
       content.style.bottom = 'auto'; content.style.top = '0px';
-      setLabel(h.find(panel + '/label_desc'), descText() + (items.length ? '' : '（暂无）'));
+      setLabel(h.find(panel + '/label_desc'), descText() + (items.length ? '' : '（暂无）')); richTop(h.find(panel + '/label_desc'));
       listView[which] = view;
     }
     function refreshList() { if (curTab === 'sy' || curTab === 'wsy') renderList(curTab); else renderFuse(); }
@@ -717,8 +717,435 @@
     return h;
   }
 
+  /* ---------------- 确认弹窗（PActRes：取消 / 确定） ---------------- */
+  function confirmBox(title, text, onOk) {
+    var h = addLayer('PActRes');
+    h.setText('New Label', title);
+    var tl = h.find('New Label'); tl.style.left = '-300px'; tl.style.width = '600px';
+    var rt = richNode(h.find('richText_clone'));
+    rt.style.top = '0px'; rt.style.bottom = 'auto'; rt.style.height = '150px'; rt.style.display = 'flex'; rt.style.alignItems = 'center'; rt.style.justifyContent = 'center';
+    var sp = spanOf(rt); sp.style.width = '100%'; sp.style.textAlign = 'center'; sp.innerHTML = UI.richToHtml(text);
+    var vd = h.find('btn_vedio');
+    spanOf(labelNode(q(h.find('btn_exit'), 'Label'))).textContent = '取 消';
+    spanOf(labelNode(q(vd, 'Label'))).textContent = '确 定';
+    var lm = q(vd, 'label_mul'); if (lm) lm.style.display = 'none'; var z = q(vd, 'zjt02'); if (z) z.style.display = 'none';
+    h.on('btn_exit', function () { removeLayer(h); });
+    h.on('btn_vedio', function () { removeLayer(h); if (onOk) onOk(); });
+    return h;
+  }
+  function richTop(el) { // 多行描述文本从盒子顶部向下排（保留水平居中所需的 translateX）
+    var r = richNode(el); if (!r) return;
+    r.style.top = '0px'; r.style.bottom = 'auto';
+    var tf = (r.style.transform || '').replace(/translateY\(-50%\)/, '').trim();
+    r.style.transform = tf || 'none';
+  }
+  function bodyLines(bd, re) { return bd.des.split('|').map(function (x) { return x.split('&')[1] || x; }).filter(function (x) { return re.test(x); }); }
+
+  /* ---------------- 灵兽 WLingshou / 灵器 WLingqi（共用结构） ---------------- */
+  function winBagList(kind) {
+    var isLs = kind === 'ls', name = isLs ? 'WLingshou' : 'WLingqi';
+    var h = addLayer(name);
+    var tplCard = h.find('node_clone_sy').cloneNode(true);
+    h.hide('node_clone_sy'); h.hide('node_rh');
+    h.find('node_sy/New ScrollView/view/content').dataset.manual = '1';
+    h.find('node_wsy/New ScrollView/view/content').dataset.manual = '1';
+    h.find('node_rh/lay_value').dataset.manual = '1';
+    var curTab = 'sy', fuseSel = [];
+    var table = isLs ? D.shou : D.lingq, pool = isLs ? D.shouPool : D.lingqPool;
+    var upRow = function (id, lv) { return isLs ? E.shouUpRow(id, lv) : E.lingqUpRow(id, lv); };
+    var list = function () { return isLs ? S.ls.list : S.lq.list; };
+    var cfgOf = function (sid) { return isLs ? E.lsCfg(S, sid) : E.lqCfg(S, sid); };
+    function tabs() {
+      ['sy', 'wsy', 'rh'].forEach(function (k) {
+        var t = h.find('node_btn/btn_' + k); if (!t) return;
+        q(t, 'spr_wxz').style.display = (k === curTab) ? 'none' : '';
+        var rd = q(t, 'node_red'); if (rd) rd.style.display = 'none';
+        t.style.opacity = (k === curTab) ? 1 : 0.82;
+      });
+      h.show('node_sy', curTab === 'sy'); h.show('node_wsy', curTab === 'wsy'); h.show('node_rh', curTab === 'rh');
+    }
+    function refresh() { save(); refreshHall(); if (curTab === 'rh') renderFuse(); else renderList(curTab); }
+    function card(el, it, equipped) {
+      var c = cfgOf(it.sid), o = table[it.id], up = upRow(it.id, it.lv);
+      setRich(q(el, 'label_name'), itemStr(o.name, o.grade));
+      setLabel(q(el, 'label_pin'), kindText(o.kind, o.pin));
+      setLabel(q(el, 'label_lv'), it.lv + '阶');
+      setLabel(q(el, 'label_power'), showVal(up ? up.power : 0));
+      var show = function (kk, on) { var e = q(el, kk); if (e) e.style.display = on ? '' : 'none'; };
+      var bind = function (kk, fn) { var e = q(el, kk); if (!e) return; e.style.pointerEvents = 'auto'; e.style.cursor = 'pointer'; e.addEventListener('click', function (ev) { ev.stopPropagation(); fn(ev); }); };
+      ['btn_xiulian', 'lay_lingshi', 'spr_max', 'label_max', 'btn_chuzhan', 'btn_xiu', 'btn_fang', 'btn_shou', 'btn_hui', 'btn_shiyong'].forEach(function (kk) { show(kk, false); });
+      if (equipped) {
+        // 已出战/已使用
+        if (isLs) { show('btn_xiu', true); show('btn_fang', true); }
+        else { show('btn_shou', true); show('btn_hui', true); }
+        var r = E.promoteInfo ? null : null;
+        if (c.max) { show('spr_max', true); }
+        else {
+          show('btn_xiulian', true); show('lay_lingshi', true);
+          setLabel(q(el, 'label_lingshi'), showVal(c.cost.value));
+          var red = q(q(el, 'btn_xiulian'), 'node_red'); if (red) red.style.display = c.can ? '' : 'none';
+          q(el, 'btn_xiulian').style.opacity = c.can ? 1 : 0.55;
+          bind('btn_xiulian', function () {
+            var r2 = isLs ? E.levelLs(S, it.sid) : E.levelLq(S, it.sid);
+            if (!r2.ok) return msg('提示', r2.msg, { onClose: refresh });
+            refresh();
+          });
+        }
+        if (isLs) bind('btn_xiu', function () { E.equipLs(S, it.sid, false); refresh(); });
+        else bind('btn_shou', function () { E.equipLq(S, it.sid, false); refresh(); });
+        bind(isLs ? 'btn_fang' : 'btn_hui', function () {
+          confirmBox(isLs ? '放生' : '销毁', '确定要' + (isLs ? '放生' : '销毁') + ' ' + itemStr(o.name, o.grade) + ' 吗？', function () {
+            var L2 = list(); var i = L2.indexOf(it); if (i >= 0) L2.splice(i, 1);
+            E.recalc(S); refresh();
+          });
+        });
+      } else {
+        // 未出战/未使用
+        var st = E.stRow(S);
+        var full = equippedCount() >= (isLs ? st.shou_num : st.lingq_num);
+        var mismatch = !isLs && !c.typeOk; // 灵器属性不匹配
+        if (!mismatch && !full) { show(isLs ? 'btn_chuzhan' : 'btn_shiyong', true); bind(isLs ? 'btn_chuzhan' : 'btn_shiyong', function () {
+          var r3 = isLs ? E.equipLs(S, it.sid, true) : E.equipLq(S, it.sid, true);
+          if (!r3.ok) return msg('提示', r3.msg, { onClose: refresh });
+          curTab = 'sy'; tabs(); refresh();
+        }); }
+        else {
+          show('label_max', true);
+          setRich(q(el, 'label_max'), mismatch ? '该灵器属性与自身灵根不匹配' : (itemStr(st.name, st.grade) + '最多可以' + (isLs ? '出战' : '使用') + (isLs ? st.shou_num : st.lingq_num) + (isLs ? '只灵兽' : '件灵器')));
+        }
+        if (isLs) show('btn_fang', true); else show('btn_hui', true);
+        bind(isLs ? 'btn_fang' : 'btn_hui', function () {
+          confirmBox(isLs ? '放生' : '销毁', '确定要' + (isLs ? '放生' : '销毁') + ' ' + itemStr(o.name, o.grade) + ' 吗？', function () {
+            var L2 = list(); var i = L2.indexOf(it); if (i >= 0) L2.splice(i, 1);
+            E.recalc(S); refresh();
+          });
+        });
+      }
+      q(el, 'label_type').style.display = 'none'; // 属性小图标未映射，隐藏占位
+    }
+    function equippedCount() { return list().filter(function (x) { return x.use === 1; }).length; }
+    function renderList(which) {
+      var panel = 'node_' + which;
+      var content = h.find(panel + '/New ScrollView/view/content');
+      var view = h.find(panel + '/New ScrollView/view');
+      content.innerHTML = '';
+      var items = list().filter(function (x) { return x.use === (which === 'sy' ? 1 : 0); });
+      items.forEach(function (it, idx) {
+        var el = tplCard.cloneNode(true); el.style.display = '';
+        el.style.left = '-43px'; el.style.bottom = 'auto'; el.style.top = (idx * 178) + 'px';
+        card(el, it, which === 'sy');
+        content.appendChild(el);
+      });
+      content.style.height = Math.max(890, items.length * 178) + 'px';
+      content.style.bottom = 'auto'; content.style.top = '0px';
+      view.style.overflowY = 'auto'; view.style.overflowX = 'hidden';
+      var st = E.stRow(S), bd = E.bodyOf(S);
+      if (which === 'sy') {
+        if (isLs) {
+          setRich(h.find('node_sy/label_desc'), '当前境界 ' + itemStr(st.name, st.grade) + ' 可出战灵兽' + items.length + '/' + st.shou_num + '只'); richTop(h.find('node_sy/label_desc'));
+          setLabel(h.find('node_sy/label_fit'), '出战灵兽总契合度' + S.ls.point + '[出战灵兽战力+' + S.ls.add + '%]');
+        } else {
+          setRich(h.find('node_sy/label_desc'), '当前境界 ' + itemStr(st.name, st.grade) + ' 可使用灵器' + items.length + '/' + st.lingq_num + '件');
+        }
+      } else {
+        var lines = bodyLines(bd, isLs ? /灵兽|契合/ : /灵器/);
+        setRich(h.find('node_wsy/label_desc'), itemStr(pinText(bd.pin) + bd.name, bd.grade) + '\n' + lines.join('\n')); richTop(h.find('node_wsy/label_desc'));
+      }
+    }
+    function renderFuse() {
+      var lay = h.find('node_rh/lay_value');
+      var clones = Array.prototype.slice.call(lay.children);
+      var tpl = clones[0]; clones.forEach(function (c) { c.style.display = 'none'; });
+      Array.prototype.slice.call(lay.querySelectorAll('[data-dyn="1"]')).forEach(function (c) { c.remove(); });
+      var items = list().filter(function (x) { return x.use === 0; });
+      fuseSel = fuseSel.filter(function (sid) { return items.some(function (x) { return x.sid === sid; }); });
+      items.forEach(function (it, idx) {
+        var g = table[it.id];
+        var el = tpl.cloneNode(true); el.style.display = ''; el.dataset.dyn = '1';
+        var col = idx % 2, row = Math.floor(idx / 2);
+        el.style.left = (col === 0 ? -66 : 214) + 'px'; el.style.bottom = 'auto'; el.style.top = (row * 212) + 'px';
+        el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer';
+        el.style.filter = fuseSel.indexOf(it.sid) >= 0 ? 'drop-shadow(0 0 8px #ffd27a)' : '';
+        setRich(el.querySelector('[data-name="label_name"]'), itemStr(g.name, g.grade));
+        setRich(el.querySelector('[data-name="label_pin"]'), '印记 ' + g.mark);
+        el.addEventListener('click', function () { var i = fuseSel.indexOf(it.sid); if (i >= 0) fuseSel.splice(i, 1); else fuseSel.push(it.sid); renderFuse(); });
+        lay.appendChild(el);
+      });
+      var btn = h.find('node_rh/btn_rh'); btn.style.pointerEvents = 'auto'; btn.style.opacity = fuseSel.length >= 2 ? 1 : 0.5;
+      setLabel(h.find('node_rh/label_jl'), fuseSel.length ? '已选' + fuseSel.length + '只，总印记' + fuseSel.reduce(function (a, sid) { var it = list().filter(function (x) { return x.sid === sid; })[0]; return a + (it ? table[it.id].mark : 0); }, 0) : '进行融合最少需要2只');
+    }
+    ['sy', 'wsy', 'rh'].forEach(function (k) { h.on('node_btn/btn_' + k, function () { curTab = k; tabs(); if (k === 'rh') renderFuse(); else renderList(k); }); });
+    h.on('node_rh/btn_add_all', function () { fuseSel = list().filter(function (x) { return x.use === 0; }).map(function (x) { return x.sid; }); renderFuse(); });
+    h.on('node_rh/btn_rh', function () {
+      if (fuseSel.length < 2) return msg('提示', '进行融合最少需要2只');
+      var r = E.fuse(S, isLs ? 2 : 3, fuseSel.slice());
+      if (!r.ok) return msg('提示', r.msg);
+      fuseSel = []; refresh();
+      msg('融合结果', '恭喜获得\n' + itemStr(r.table[r.newId].name, r.table[r.newId].grade) + '  [' + kindText(r.target.kind, r.target.pin) + ']' + (r.bonus ? '\n触发额外加成，跳阶！' : ''));
+    });
+    h.on('btn_exit', function () { removeLayer(h); refreshHall(); });
+    tabs(); renderList('sy');
+    return h;
+  }
+
+  /* ---------------- 丹药 WDanyao ---------------- */
+  function winDanyao() {
+    var h = addLayer('WDanyao');
+    var tpl = h.find('node_clone_sy').cloneNode(true); h.hide('node_clone_sy'); h.hide('node_des');
+    var content = h.find('node_wsy/New ScrollView/view/content'); content.dataset.manual = '1';
+    var view = h.find('node_wsy/New ScrollView/view'); view.style.overflowY = 'auto'; view.style.overflowX = 'hidden';
+    var bd = E.bodyOf(S);
+    function render() {
+      content.innerHTML = '';
+      var ids = Object.keys(S.dy).map(Number).sort(function (a, b) { return a - b; });
+      setRich(h.find('node_wsy/label_desc'), itemStr(pinText(bd.pin) + bd.name, bd.grade) + '\n' + bodyLines(bd, /丹药/).join('\n') + (ids.length ? '' : '（暂无丹药）')); richTop(h.find('node_wsy/label_desc'));
+      ids.forEach(function (id, idx) {
+        var c = E.dyCfg(S, id), d = c.dany; if (!d) return;
+        var el = tpl.cloneNode(true); el.style.display = '';
+        el.style.left = '-43px'; el.style.bottom = 'auto'; el.style.top = (idx * 178) + 'px';
+        setRich(q(el, 'label_name'), itemStr(d.name, d.grade));
+        setLabel(q(el, 'label_num'), c.owned + '枚');
+        var isSpecial = d.form === 4 || d.form === 5;
+        var show = function (k, on) { var e = q(el, k); if (e) e.style.display = on ? '' : 'none'; };
+        show('label_eft', !isSpecial); show('label_state', !isSpecial); show('label_tp', isSpecial);
+        var tpEl = qp(el, 'label_tp/label_st');
+        show('btn_one', !isSpecial); show('btn_all', !isSpecial);
+        if (!isSpecial) {
+          setLabel(q(el, 'label_state'), d.need_state > 0 ? D.states[d.need_state - 1].name + '可服用' : '服用不限境界');
+          var eft = d.form === 1 ? '服用后修为+' + (d.value * (S.base.xiuweiRadio / 100)) : d.form === 2 ? '服用后战力+' + d.value : '服用后气运+' + d.value;
+          setLabel(q(el, 'label_eft'), eft);
+          var after = function () { save(); refreshHall(); render(); };
+          var b1 = q(el, 'btn_one'), b2 = q(el, 'btn_all');
+          b1.style.pointerEvents = 'auto'; b2.style.pointerEvents = 'auto'; b1.style.cursor = 'pointer'; b2.style.cursor = 'pointer';
+          b1.style.opacity = c.usable ? 1 : 0.5; b2.style.opacity = c.usable ? 1 : 0.5;
+          b1.addEventListener('click', function (e) { e.stopPropagation(); var r = E.useDany(S, id); if (!r.ok) return msg('提示', r.msg, { onClose: after }); msg('提示', r.msg, { onClose: after }); });
+          b2.addEventListener('click', function (e) {
+            e.stopPropagation(); var last = null, n = 0;
+            while (S.dy[id] && S.dy[id].num > 0) { var r = E.useDany(S, id); if (!r.ok) { if (!n) return msg('提示', r.msg, { onClose: after }); break; } last = r; n++; }
+            if (n) msg('提示', '服用 ' + d.name + ' ×' + n + '，' + last.msg.split('，')[1] || '', { onClose: after });
+          });
+        } else if (d.form === 5) {
+          setRich(tpEl, '受到' + ['轻伤', '重伤', '致命伤'][d.id - 45001] + '时,使用' + d.name + '可立即恢复伤势');
+          el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer';
+          el.addEventListener('click', function () {
+            var r = E.healDany(S, id);
+            if (!r.ok) return msg('提示', S.hurtInfo.state > 0 ? r.msg : '当前未受伤');
+            msg('提示', r.msg, { onClose: function () { save(); refreshHall(); render(); } });
+          });
+        } else {
+          setRich(tpEl, '突破境界时，可使用提升成功率');
+        }
+        content.appendChild(el);
+      });
+      content.style.height = Math.max(994, ids.length * 178) + 'px';
+      content.style.top = '0px'; content.style.bottom = 'auto';
+    }
+    h.on('btn_exit', function () { removeLayer(h); refreshHall(); });
+    render();
+    return h;
+  }
+
+  /* ---------------- 宗门 WZongmen ---------------- */
+  function winZongmen() {
+    var h = addLayer('WZongmen');
+    var tplAct = h.find('node_clone').cloneNode(true); h.hide('node_clone');
+    h.hide('label_xb');
+    h.find('node_mid/lay/node_name/label_name').querySelector('span').style.whiteSpace = 'nowrap';
+    // 宗门活动卡片（原版 node_clone 模板）
+    var acts = D.actions.filter(function (a) { return a.zm_level > 0 && a.zm_level <= S.zm.zmlv; });
+    var scrHost = h.find('node_down/scr'); scrHost.innerHTML = '';
+    var scroller = document.createElement('div');
+    scroller.style.cssText = 'position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;pointer-events:auto;';
+    var inner = document.createElement('div');
+    inner.style.cssText = 'position:relative;width:100%;height:' + (Math.ceil(acts.length / 3) * 390 + 20) + 'px;';
+    scroller.appendChild(inner); scrHost.appendChild(scroller);
+    acts.forEach(function (a, idx) {
+      var el = tplAct.cloneNode(true); el.style.display = '';
+      var col = idx % 3, row = Math.floor(idx / 3);
+      el.style.left = (40 + col * 220) + 'px'; el.style.top = (10 + row * 390) + 'px'; el.style.bottom = 'auto';
+      el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer';
+      setLabel(q(el, 'label_name'), a.name);
+      setLabel(q(el, 'label_cd'), a.cd_m > 1 ? '每' + a.cd_m + '个月开启1次' : (a.open_m1 > 0 ? '第' + (a.open_m1 + 1) + '月后开启' : '常驻活动'));
+      el.addEventListener('click', function () { msg(a.name, '「' + a.name + '」会在每月行动池中随机出现（第 ' + (a.open_m1 + 1) + ' 月后解锁' + (a.cd_m > 1 ? '，每 ' + a.cd_m + ' 个月开启 1 次' : '') + '）。请在主大厅「本月行动」中选择。'); });
+      inner.appendChild(el);
+    });
+    function render() {
+      var b = S.base, zr = E.zmRow(S, b.zhiwei) || D.zmPos[0], pi = E.promoteInfo(S);
+      setLabel(h.find('label_zm'), S.zm.zmmz);
+      var hash = 0; for (var ci = 0; ci < S.zm.zmmz.length; ci++) hash = (hash * 31 + S.zm.zmmz.charCodeAt(ci)) % 9973;
+      for (var i = 11; i >= 1; i--) {
+        var row = D.zmPos[i - 1]; if (!row) continue;
+        var num = Math.max(0, row.num1 + ((hash + i * 37) % Math.max(1, row.num2 - row.num1 + 1)));
+        setLabel(h.find('node_top/lay/' + i + '/label_num'), num + '人');
+      }
+      h.setText('node_top/node_zz/label_name', '宗主 暂未开放');
+      h.setText('node_top/node_zz/label_lv', S.zm.zmlv + '级宗门');
+      var nm = h.find('node_mid/lay/node_name/label_name'); nm.querySelector('span').innerHTML = esc(b.mz) + '[自己]';
+      setLabel(h.find('node_mid/lay/node_salary/lay_salary/label_num'), showVal(b.salary + b.cysalary));
+      setRich(h.find('node_mid/lay/node_zw/label_pos'), itemStr(zr.shenfen, zr.grade));
+      setLabel(h.find('node_mid/lay/node_gx/lay_gx/label_cur'), showVal(b.devote));
+      setLabel(h.find('node_mid/lay/node_gx/lay_gx/label_total'), pi.max ? '' : '/' + showVal(pi.next.devote));
+      var js = h.find('node_mid/btn_js'); js.style.opacity = pi.can ? 1 : 0.5; js.style.pointerEvents = 'auto'; js.style.cursor = 'pointer';
+      js.onclick = null; js.addEventListener('click', function handler() {
+        var r = E.doPromote(S);
+        if (!r.ok) return msg('提示', r.msg);
+        save(); refreshHall(); render();
+        msg('宗门晋升', r.msg);
+      });
+    }
+    h.on('btn_exit', function () { removeLayer(h); refreshHall(); });
+    render();
+    return h;
+  }
+
+  /* ---------------- 储物戒 WChuwj ---------------- */
+  function winChuwj() {
+    var h = addLayer('WChuwj');
+    var TABS = [['lc', '灵草'], ['zc', '铸材'], ['lh', '兽核'], ['bw', '宝物'], ['sq', '神器'], ['yh', '异火'], ['ly', '灵源']];
+    var tplRh = h.find('node_clone_rh').cloneNode(true);
+    ['node_clone_rh', 'node_clone_rh2', 'node_clone_sy', 'node_clone_yh', 'node_clone_sq', 'node_clone_ly'].forEach(function (k) { h.hide(k); });
+    h.find('node_btn/scr').innerHTML = '';
+    var cur = 'lc';
+    function renderTabs() {
+      var bar = h.find('node_btn/scr');
+      bar.innerHTML = '<div style="display:flex;gap:6px;justify-content:center;align-items:center;height:76px;width:690px;">' + TABS.map(function (t) {
+        var on = t[0] === cur;
+        return '<button data-tab="' + t[0] + '" style="flex:1;height:58px;border-radius:10px;border:1px solid ' + (on ? '#e3c282' : '#8fb0c8') + ';background:' + (on ? 'linear-gradient(180deg,#e3c282,#b98f4a)' : '#d6e6f2') + ';color:' + (on ? '#1b1409' : '#1c3a54') + ';font-size:24px;font-weight:600;font-family:inherit;cursor:pointer;">' + t[1] + '</button>';
+      }).join('') + '</div>';
+      Array.prototype.forEach.call(bar.querySelectorAll('button'), function (b) { b.onclick = function () { cur = b.dataset.tab; render(); }; });
+    }
+    function countOf(k) {
+      if (k === 'bw') return Object.keys(S.bw).length; if (k === 'sq') return Object.keys(S.sq).length;
+      if (k === 'yh') return S.yh.list.length; if (k === 'ly') return Object.keys(S.ly).length;
+      return Object.keys(S[k]).length;
+    }
+    function render() {
+      TABS.forEach(function (t) { h.show('node_' + t[0], t[0] === cur); });
+      renderTabs();
+      var panel = 'node_' + cur, content = h.find(panel + '/New ScrollView/view/content');
+      content.dataset.manual = '1'; content.innerHTML = '';
+      var view = h.find(panel + '/New ScrollView/view'); view.style.overflowY = 'auto'; view.style.overflowX = 'hidden';
+      var items = [];
+      if (cur === 'lc' || cur === 'zc' || cur === 'lh') {
+        var bag = S[cur], table = cur === 'lc' ? D.lingc : cur === 'zc' ? D.zhuc : D.shouhe;
+        Object.keys(bag).forEach(function (id) {
+          var o = table[id]; if (!o) return;
+          var el = tplRh.cloneNode(true); el.style.display = '';
+          var idx = items.length, col = idx % 3, row = Math.floor(idx / 3);
+          el.style.left = (12 + col * 229) + 'px'; el.style.top = (10 + row * 214) + 'px'; el.style.bottom = 'auto';
+          setRich(q(el, 'label_name'), itemStr(o.name, o.grade) + 'x' + bag[id].num);
+          setLabel(q(el, 'label_pin'), kindText(o.kind, o.pin));
+          content.appendChild(el); items.push(el);
+        });
+      } else if (cur === 'ly') {
+        Object.keys(S.ly).forEach(function (id) {
+          var o = E.lingyInfo(Number(id)); if (!o) return;
+          var el = tplRh.cloneNode(true); el.style.display = '';
+          var idx = items.length, col = idx % 3, row = Math.floor(idx / 3);
+          el.style.left = (12 + col * 229) + 'px'; el.style.top = (10 + row * 214) + 'px'; el.style.bottom = 'auto';
+          setRich(q(el, 'label_name'), itemStr(o.name, o.grade) + 'x' + S.ly[id].num);
+          setLabel(q(el, 'label_pin'), '服之 +战力');
+          el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer';
+          el.title = '点击服用 1 枚';
+          el.addEventListener('click', function () {
+            var ratio = E.bodyOf(S).lingy_ratio || 100;
+            var add = Math.floor(o.power * ratio / 100);
+            S.base.power += add; S.ly[id].num--; if (S.ly[id].num <= 0) delete S.ly[id];
+            save(); refreshHall(); render();
+            msg('灵源', '服用 ' + itemStr(o.name, o.grade) + '，战力 +' + add + '（灵源效果 ' + ratio + '%）');
+          });
+          content.appendChild(el); items.push(el);
+        });
+      } else if (cur === 'yh') {
+        S.yh.list.forEach(function (id) {
+          var o = D.yih[id]; if (!o) return;
+          var el = tplRh.cloneNode(true); el.style.display = '';
+          var idx = items.length, col = idx % 3, row = Math.floor(idx / 3);
+          el.style.left = (12 + col * 229) + 'px'; el.style.top = (10 + row * 214) + 'px'; el.style.bottom = 'auto';
+          setRich(q(el, 'label_name'), itemStr(o.name, o.grade));
+          setLabel(q(el, 'label_pin'), '已炼化 +' + o.power);
+          content.appendChild(el); items.push(el);
+        });
+      } else if (cur === 'bw') {
+        Object.keys(S.bw).forEach(function (id) {
+          var o = D.baow[id], t = S.bw[id], ups = D.baowUp[id]; if (!o || !ups) return;
+          var el = tplRh.cloneNode(true); el.style.display = '';
+          var idx = items.length, col = idx % 3, row = Math.floor(idx / 3);
+          el.style.left = (12 + col * 229) + 'px'; el.style.top = (10 + row * 214) + 'px'; el.style.bottom = 'auto';
+          var curUp = ups[t.lv - 1], nxUp = ups[t.lv];
+          setRich(q(el, 'label_name'), itemStr(o.name, o.grade) + ' ' + t.lv + '阶');
+          setLabel(q(el, 'label_pin'), curUp ? curUp.des.slice(0, 12) : '');
+          if (nxUp) { el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer'; el.title = '消耗 ' + nxUp.num + ' 件同名宝物升阶（重复 x' + t.num + '）'; el.addEventListener('click', function () { if (t.num < nxUp.num) return msg('提示', '重复宝物不足：需要 ' + nxUp.num + ' 件，当前 ' + t.num + ' 件'); t.num -= nxUp.num; t.lv++; E.recalc(S); save(); refreshHall(); render(); }); }
+          content.appendChild(el); items.push(el);
+        });
+      } else if (cur === 'sq') {
+        Object.keys(S.sq).forEach(function (id) {
+          var o = D.shenq[id], t = S.sq[id], ups = D.shenqUp[id]; if (!o || !ups) return;
+          var el = tplRh.cloneNode(true); el.style.display = '';
+          var idx = items.length, col = idx % 3, row = Math.floor(idx / 3);
+          el.style.left = (12 + col * 229) + 'px'; el.style.top = (10 + row * 214) + 'px'; el.style.bottom = 'auto';
+          var curUp = ups[t.lv - 1], nxUp = ups[t.lv];
+          setRich(q(el, 'label_name'), itemStr(o.name, o.grade) + ' ' + t.lv + '阶');
+          setLabel(q(el, 'label_pin'), curUp ? '战力 +' + curUp.power : '');
+          if (nxUp) { var hn = D.shouhe[nxUp.need]; el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer'; el.title = '消耗 ' + nxUp.num + ' 枚' + (hn ? hn.name : nxUp.need) + '升阶'; el.addEventListener('click', function () { var have = S.lh[nxUp.need] ? S.lh[nxUp.need].num : 0; if (have < nxUp.num) return msg('提示', '材料不足：需要 ' + (hn ? hn.name : nxUp.need) + ' ×' + nxUp.num + '，当前 ' + have); S.lh[nxUp.need].num -= nxUp.num; if (S.lh[nxUp.need].num <= 0) delete S.lh[nxUp.need]; t.lv++; E.recalc(S); save(); refreshHall(); render(); }); }
+          content.appendChild(el); items.push(el);
+        });
+      }
+      var cols = 3, rows = Math.ceil(items.length / cols);
+      content.style.height = Math.max(208, rows * 214 + 16) + 'px'; content.style.top = '0px'; content.style.bottom = 'auto';
+      if (!items.length) {
+        var hint = document.createElement('div');
+        hint.style.cssText = 'position:absolute;left:12px;top:40px;font-size:28px;color:#41607a;';
+        hint.textContent = '暂无' + (TABS.filter(function (t) { return t[0] === cur; })[0] || ['', ''])[1];
+        content.appendChild(hint);
+      }
+    }
+    h.on('btn_exit', function () { removeLayer(h); refreshHall(); });
+    render();
+    return h;
+  }
+
+  /* ---------------- 受伤 WHurt ---------------- */
+  function winHurt() {
+    var h = addLayer('WHurt');
+    var names = ['', '轻伤', '重伤', '致命伤'], pct = ['', 30, 50, 70], days = ['', 1, 2, 4], pills = ['', 45001, 45002, 45003], pn = ['', '回春丹', '还元丹', '九阳还魂丹'];
+    var tpl = h.find('node_clone').cloneNode(true); h.hide('node_clone');
+    var sel = null;
+    function render() {
+      var st = S.hurtInfo.state;
+      setLabel(h.find('label_state'), st > 0 ? '受到' + names[st] : '当前未受伤');
+      setLabel(h.find('label_text'), st > 0 ? '战力削减为原来的' + pct[st] + '%，' + days[st] + '个月后恢复' : '');
+      setLabel(h.find('label_text2'), st > 0 ? '使用' + pn[st] + '可立即恢复伤势' : '');
+      Array.prototype.slice.call(h.root.querySelectorAll('[data-dyn="1"]')).forEach(function (e) { e.remove(); });
+      if (st <= 0) { h.hide('btn_confirm'); return; }
+      var cands = [];
+      for (var k = st; k <= 3; k++) { var id = pills[k]; if (S.dy[id] && S.dy[id].num > 0) cands.push(id); }
+      if (sel == null && cands.length) sel = cands[0];
+      cands.forEach(function (id, idx) {
+        var d = E.danyInfo(id), num = S.dy[id].num;
+        var el = tpl.cloneNode(true); el.style.display = ''; el.dataset.dyn = '1';
+        el.style.left = ((idx - (cands.length - 1) / 2) * 180 - 75) + 'px'; el.style.bottom = '120px'; el.style.top = 'auto';
+        el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer';
+        el.style.filter = sel === id ? 'drop-shadow(0 0 8px #ffd27a)' : '';
+        setRich(el.querySelector('[data-name="label_name"]'), itemStr(d.name, d.grade));
+        setLabel(el.querySelector('[data-name="label_num"]'), num + '枚');
+        el.addEventListener('click', function () { sel = id; render(); });
+        h.root.appendChild(el);
+      });
+      var btn = h.find('btn_confirm'); btn.style.opacity = cands.length ? 1 : 0.5;
+    }
+    h.on('btn_confirm', function () {
+      if (!sel) return msg('提示', '没有可用的疗伤丹');
+      var r = E.healDany(S, sel); if (!r.ok) return msg('提示', r.msg);
+      save(); refreshHall(); msg('提示', r.msg, { onClose: function () { removeLayer(h); } });
+    });
+    h.on('btn_over', function () { removeLayer(h); });
+    render();
+    return h;
+  }
+
   /* ---------------- 窗口注册表 ---------------- */
-  var WINS = { WXinxi: winXinxi, WGongfa: winGongfa };
+  var WINS = { WXinxi: winXinxi, WGongfa: winGongfa, WLingshou: function () { winBagList('ls'); }, WLingqi: function () { winBagList('lq'); }, WDanyao: winDanyao, WChuwj: winChuwj, WZongmen: winZongmen, WHurt: winHurt };
 
   /* ---------------- 启动 ---------------- */
   S = loadSave();

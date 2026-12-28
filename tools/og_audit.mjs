@@ -50,17 +50,32 @@ const AUDIT_FN = `window.__audit = function(tag){
       var node = vis.parentElement; if (!node || !node.dataset || !node.dataset.path) continue;
       var sp = vis._textSpan || vis.querySelector('span'); if (!sp) continue;
       var txt = (sp.textContent || '').replace(/\\s+/g,' ').trim(); if (!txt) continue;
+      // 可见区域裁剪：祖级若为滚动/裁剪容器（overflow 非 visible，且不是 stage 本身），只审被裁剪后仍可见的部分
+      var clip = null, anc = node.parentElement;
+      while (anc && anc !== h.stage) {
+        var cs = getComputedStyle(anc);
+        if (['auto','scroll','hidden'].indexOf(cs.overflowY) >= 0 || ['auto','scroll','hidden'].indexOf(cs.overflowX) >= 0) {
+          var ar = anc.getBoundingClientRect();
+          clip = clip ? { left: Math.max(clip.left, ar.left), right: Math.min(clip.right, ar.right), top: Math.max(clip.top, ar.top), bottom: Math.min(clip.bottom, ar.bottom) } : { left: ar.left, right: ar.right, top: ar.top, bottom: ar.bottom };
+        }
+        anc = anc.parentElement;
+      }
       var range = document.createRange(); range.selectNodeContents(sp);
       var lines = range.getClientRects(); if (!lines.length) continue;
       var nr = node.getBoundingClientRect();
-      var maxOver = 0, side = '';
+      var maxOver = 0, side = '', visible = false, stageOver = 0;
       for (var k=0;k<lines.length;k++){
         var lr = lines[k]; if (lr.width < 1 || lr.height < 1) continue;
+        var vr = clip ? { left: Math.max(lr.left, clip.left), right: Math.min(lr.right, clip.right), top: Math.max(lr.top, clip.top), bottom: Math.min(lr.bottom, clip.bottom) } : { left: lr.left, right: lr.right, top: lr.top, bottom: lr.bottom };
+        if (vr.right - vr.left < 1 || vr.bottom - vr.top < 1) continue; // 完全被裁剪，不可见
+        visible = true;
         var o = { r: lr.right - nr.right, l: nr.left - lr.left, b: lr.bottom - nr.bottom, t: nr.top - lr.top };
         var m = Math.max(o.r, o.l); if (m > maxOver) { maxOver = m; side = o.r >= o.l ? 'right' : 'left'; }
-        var stO = Math.max(lr.right - stR.right, stR.left - lr.left, lr.bottom - stR.bottom, stR.top - lr.top);
-        if (stO / s > 2) out.push({tag:tag, layer:h.name, path:node.dataset.path, text:txt.slice(0,26), kind:'STAGE', px:Math.round(stO/s)});
+        var stO = Math.max(vr.right - stR.right, stR.left - vr.left, vr.bottom - stR.bottom, stR.top - vr.top);
+        if (stO / s > 2) stageOver = Math.max(stageOver, stO);
       }
+      if (!visible) continue;
+      if (stageOver / s > 2) out.push({tag:tag, layer:h.name, path:node.dataset.path, text:txt.slice(0,26), kind:'STAGE', px:Math.round(stageOver/s)});
       if (maxOver / s > 2) out.push({tag:tag, layer:h.name, path:node.dataset.path, text:txt.slice(0,26), kind:'NODE-'+side, px:Math.round(maxOver/s), box:Math.round(nr.width/s)+'x'+Math.round(nr.height/s), ov: (vis.dataset ? (vis.dataset.ov===undefined?'rich':('ov'+vis.dataset.ov)) : '?')});
     }
   }
@@ -133,8 +148,48 @@ try {
   await click('btn_confirm'); await sleep(280); await audit('15-month-end'); await shot('15-month-end');
   await click('btn_exit'); await sleep(150); await audit('16-hall-month2');
 
-  // 未接入窗口的提示弹窗（灵兽）
-  await click('node_down/lay_btn/btn_ls'); await sleep(220); await audit('17-msg-ls'); await click('btn_exit'); await sleep(120);
+  // ===== 以下窗口需要先给存档塞一些物品（正常流程由未复刻玩法产出） =====
+  await ev(`(function(){ var S=window.__og.state(), X=window.XXRS, D=X.D;
+    function add(c){ X.addCl(S,c[0],c[1],c[2]); }
+    X.addGong(S,11001); X.addGong(S,11002); X.addGong(S,11003);
+    var a=X.addLs(S,21001); X.addLs(S,21002); X.equipLs(S,a.sid,true);
+    X.addLq(S,51001); X.addLq(S,52002);
+    X.addDy(S,41001,3); X.addDy(S,42001,2); X.addDy(S,44001,2); X.addDy(S,45001,1); X.addDy(S,45002,1);
+    X.addCl(S,'lc',31001,5); X.addCl(S,'lc',31002,3); X.addCl(S,'zc',61001,4); X.addCl(S,'lh',201,6);
+    S.bw[90101]={id:90101,lv:1,num:3}; S.sq[1001]={id:1001,lv:1}; S.yh.list.push(10001); S.ly[2001]={id:2001,num:2};
+    X.recalc(S); X.rollActions(S); return 'seeded';
+  })()`);
+  await ev(`window.XXRS && (window.XXRS.rollActions(window.__og.state()), window.__og.refresh(), 1)`);
+  await sleep(150); await audit('17-hall-seeded');
+
+  // 灵兽
+  await click('node_down/lay_btn/btn_ls'); await sleep(260); await audit('18-lingshou-sy'); await shot('18-lingshou-sy');
+  await click('node_btn/btn_wsy'); await sleep(200); await audit('19-lingshou-wsy'); await shot('19-lingshou-wsy');
+  await click('node_btn/btn_rh'); await sleep(200); await audit('20-lingshou-rh');
+  await click('btn_exit'); await sleep(150);
+  // 灵器
+  await click('node_down/lay_btn/btn_lq'); await sleep(260); await audit('21-lingqi-sy'); await shot('21-lingqi-sy');
+  await click('node_btn/btn_wsy'); await sleep(200); await audit('22-lingqi-wsy'); await shot('22-lingqi-wsy');
+  await click('node_btn/btn_rh'); await sleep(200); await audit('23-lingqi-rh');
+  await click('btn_exit'); await sleep(150);
+  // 丹药
+  await click('node_down/lay_btn/btn_dy'); await sleep(260); await audit('24-danyao'); await shot('24-danyao');
+  await click('btn_exit'); await sleep(150);
+  // 储物戒各页签
+  await click('node_down/lay_btn/btn_cwj'); await sleep(260);
+  for (const t of ['lc', 'zc', 'lh', 'bw', 'sq', 'yh', 'ly']) {
+    await ev(`(function(){ var h=window.__og.layers().slice(-1)[0]; var b=h.root.querySelector('[data-tab="${t}"]'); if(b) b.click(); return !!b; })()`); await sleep(160);
+    await audit('25-chuwj-' + t); if (t === 'lc') await shot('25-chuwj-lc');
+  }
+  await click('btn_exit'); await sleep(150);
+  // 宗门
+  await click('node_down/lay_btn/btn_zm'); await sleep(260); await audit('26-zongmen'); await shot('26-zongmen');
+  await click('btn_exit'); await sleep(150);
+  // 受伤状态 + WHurt
+  await ev(`(function(){ var S=window.__og.state(); S.hurtInfo.state=1; S.hurtInfo.day=2; window.__og.refresh(); return 1; })()`);
+  await sleep(160); await audit('27-hall-hurt');
+  await click('node_top/node_power/lay_power/btn_hurt'); await sleep(260); await audit('28-hurt'); await shot('28-hurt');
+  await click('btn_over'); await sleep(150);
 
   // 输出报告
   let total = 0;

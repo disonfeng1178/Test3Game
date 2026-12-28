@@ -32,7 +32,17 @@ python3 -m http.server 8123
 6. **功法 `WGongfa`**：已修炼/未修炼/融合三个页签；卡片（原版 `node_clone_sy` 模板）：属性图标、名字、品阶、层数、战力、修为消耗、修炼/升层按钮+红点、已满/属性不匹配提示；融合页用原版模板选择未修炼功法融合。
 7. 存档自动写入 `localStorage['xxrs_orig_v1']`。
 
-**尚未接入原版窗口**（点击会弹原版 PActRes 样式提示"尚未接入"）：灵兽 `WLingshou`、灵器 `WLingqi`、丹药 `WDanyao`、储物戒 `WChuwj`、宗门 `WZongmen`、交往（原版 NPC 系统，本就不在规则复刻范围）、受伤说明 `WHurt`；破境丹的"选择枚数"窗口 `WXinxi2` 暂以每次 +1 枚替代；各行动的原版专属窗口（`WLiangf`/`WCangjg`/`WLocal`/`WCaiyao`/`WLiandf1`/`WDuanzaofan1`/`WZongmenrenwu1` 等）已导出在 `ui-prefabs.js`，目前结果统一走 `PActRes` 文本弹窗；炼丹/炼器/宗门任务暂按默认参数执行（不经过原版参数窗口）。上述都在 `docs/orig-ui-rebuild.md` 里写明了接线方式。
+**第二轮已接入的原版窗口**（同样用原版 prefab + 原版标题/页签/卡片模板）：
+
+- **灵兽 `WLingshou`**：已出战/未出战/融合三页签；卡片含名字、品阶、阶数、战力、升阶（灵石消耗+红点/已满）、出战/休息、放生（确认框）、融合（原版模板）；`当前境界 X 可出战灵兽 a/b 只`、`出战灵兽总契合度x[战力+yy%]`、灵根契合度说明。
+- **灵器 `WLingqi`**：已使用/未使用/融合；升阶、使用/收回、销毁、属性不匹配/栏位已满提示、融合。
+- **丹药 `WDanyao`**：丹药卡片（品阶/数量/效果/境界要求）、服用一枚/全部服用、破境丹与疗伤丹的特殊说明、疗伤丹点击可使用。
+- **储物戒 `WChuwj`**：七个页签（灵草/铸材/兽核/宝物/神器/异火/灵源）原版网格卡片（名字x数量 + 等级品阶）；灵源点击服用（按灵根倍率加战力）、宝物/神器点击升阶（消耗重复件/兽核）、异火列表。
+- **宗门 `WZongmen`**：宗门名、各职位人数、宗主/宗门等级、自己（名字/月俸/职位/贡献进度）、晋升按钮（可点时高亮，晋升后重掷月俸）、宗门活动卡片（原版 `node_clone`，列出宗门任务/宗门试炼/擂台战/宗门产业/玄榜/宗门禁地及冷却）。
+- **受伤 `WHurt`**：伤势程度、战力削减与恢复月数、可选疗伤丹列表（选中高亮）与"使用"按钮。
+- 时间弹窗类：`WXiayue`、`PActRes`（含确认框 `confirmBox`）。
+
+**尚未接入**：各行动的原版专属结果窗口（`WLiangf`/`WCangjg`/`WLocal`/`WCaiyao`/`WLiandf1`/`WDuanzaofan1`/`WZongmenrenwu1` 等，目前行动结果统一走原版 `PActRes` 弹窗，炼丹/炼器/宗门任务按默认参数直接执行）、破境丹选枚数窗口 `WXinxi2`（目前每次 +1 枚）、功法融合结果/遗忘确认 `WGongfa2/3`（融合结果走 `PActRes`、遗忘未开放）。
 
 **未复刻的原版玩法**：拍卖会、游历、宗门试炼、秘境、擂台战、藏宝阁、宗门产业、玄榜、深渊魔窟、宗门禁地、仙道大会、拜访，以及 NPC 交情/信件/突发事件/天赐宝札/评价/内购等。
 
@@ -57,7 +67,7 @@ tools/
   build_data.mjs      由 tools/source/tables.json 生成 data.js
   test_engine.mjs     规则引擎自检（通过）
   og_flow.mjs         无头 Chrome 交互自检 + 截图（创建→大厅→练功房→藏经阁→信息→破境→功法）
-  og_audit.mjs        文案/布局越界审计 + 逐屏截图（当前 0 违规）
+  og_audit.mjs        文案/布局越界审计 + 逐屏截图（37 个状态，当前 0 违规）
   shot.mjs            页面截图小工具
   source/             原版 xxrs_* 表、_CCSettings（ccsettings.json）、抽取脚本
 ```
@@ -68,7 +78,7 @@ tools/
 node tools/build_data.mjs       # 重建 data.js
 node tools/test_engine.mjs      # 规则引擎自检 + 24 个月模拟（通过）
 node tools/og_flow.mjs <截图目录>   # 真实浏览器点击整个流程（通过，无 JS 报错）
-node tools/og_audit.mjs <截图目录>  # 文案/布局自检：20 个画面状态，逐行检查文字是否越出节点盒/舞台（当前 0 违规）+ 每屏截图
+node tools/og_audit.mjs <截图目录>  # 文案/布局自检：37 个画面状态，逐行检查文字是否越出节点盒/舞台（当前 0 违规）+ 每屏截图
 node tools/prefab_export.mjs ...   # 重新生成 ui-prefabs.js（需要 APK 解包目录）
 ```
 

@@ -91,3 +91,15 @@ node tools/prefab_list.mjs WGongfa                        # 只列带文字/按�
    - 顶层若有全屏 `node_mask` 弹窗则只审该层；输出 `[STAGE/NODE-left/NODE-right, 像素] 层/路径/文本`；
    - 结果写入 `<截图目录>/audit-report.json`，有违规时退出码 2。
    - 当前基线：**20 个状态，0 违规，0 JS 异常**。以后接入新窗口（灵兽/灵器/丹药/储物/宗门）时把对应点击步骤加进 `og_audit.mjs` 一起查。
+
+
+## 6. 第二轮接入的窗口与实现备注
+
+- `WLingshou`/`WLingqi` 共用 `winBagList(kind)`：`node_clone_sy` 克隆成列表卡片（`node_sy`/`node_wsy` 的 `New ScrollView/view/content` 设 `data-manual`，JS 绝对定位 + view 设 `overflow-y:auto` + content 高度撑开实现原生滚动）；`btn_xiulian/lay_lingshi/spr_max/label_max/btn_chuzhan/btn_xiu/btn_fang`（灵兽）与 `btn_shou/btn_hui/btn_shiyong`（灵器）按原版 `setSyItem/setWsyItem` 的显隐规则切换；放生/销毁用 `confirmBox`（PActRes 双按钮改造）；融合页与 WGongfa 同一套 `node_rh/lay_value/node_clone_rh` 模板逻辑。
+- `WDanyao`：`node_clone_sy` 卡片 `label_name(富文本)/label_num/label_state/label_eft/label_tp>label_st`（嵌套子节点在克隆里用 `qp(el,'label_tp/label_st')` 按 data-path 后缀找，`q()` 只按 data-name 精确匹配）；特殊丹（form 4/5）隐藏普通按钮与效果/境界行，显示 `label_tp`。
+- `WChuwj`：prefab 的页签是运行时生成的，这里在 `node_btn/scr` 内自绘一排 7 个原版配色页签按钮（data-tab），面板 `node_lc/zc/lh/bw/sq/yh/ly` 各自显示/隐藏；物品网格复用 `node_clone_rh` 模板（3 列 × 229px 间距），宝物升阶消耗重复件 `baowUp[lv].num`、神器升阶消耗 `shenqUp[lv].need` 兽核、灵源按 `lingy_ratio` 加战力并消耗。
+- `WZongmen`：`node_clone` 活动卡放进 `node_down/scr` 内新建的可滚动容器（每行 3 张，行高 390）；各职位人数用宗门名做哈希在 `num1~num2` 间取值；`node_mid/btn_js` 晋升后重掷月俸并刷新。
+- `WHurt`：`node_clone` 药丸卡克隆到根节点（根盒子 0×0 居中，用相对中心的负偏移 `left=(idx-(n-1)/2)*180-75; bottom:120px` 定位）。
+- 描述富文本（`node_wsy/label_desc` 等，多行）用 `richTop()` 把视觉层改为从盒顶向下排（只去掉 `translateY(-50%)`，保留 `translateX(-50%)` 居中）。
+- 审计脚本升级：计算每个文本的"裁剪祖先"（overflow auto/scroll/hidden，排除 stage 自己），完全被裁剪的行不计、部分可见的行按可见区域判断 STAGE 越界；滚动容器里的卡片列表因此不会被误报，但真的露出舞台的仍会报。
+- 当前审计覆盖 37 个状态（新增：种子物品后的 hall、灵兽三页签、灵器三页签、丹药、储物戒七页签、宗门、受伤状态 hall、WHurt），基线 0 违规。
