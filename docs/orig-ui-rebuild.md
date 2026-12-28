@@ -147,3 +147,11 @@ node tools/prefab_list.mjs WGongfa                        # 只列带文字/按�
 - `initNewRole(S, zmlv, pos, zmid, save=false)` 生成临时角色（id 复用 `role.list.length+1`，未入册、`role.new=true`），`ltFight` 结算时 `saveTempRole` 入册并补登 `zm.role[pos]`。
 - 对决窗口 `WLeitai` 与玄榜 `WXuanbang` 同构（共享 `stepDriver(contPath)`、`setPhotoIn`）；结果 `WLeitai2` 文本在引擎外拼装：`(胜/落败) + 与{名字}交情±N + （彩头）对方添彩{stake×境界}灵石归你所有`。
 - `WLeitai1` 两个固定槽位 `node_info1/node_info2`（620×300），非模板克隆；`btn_ws/btn_yz` 在 `state===0` 且 `totalDays>0` 时可见可点，`node_res`（spr_ws/spr_lose/spr_win + label_res 已无视/获胜/落败）在结算后显示。
+
+## 11. 第七轮：仙道大会（WXddh1 / WXddh / WXddh2 / WXddh3）
+
+- 表：`xxrs_xddh` 12 行（1~8 is_appear=1：jq 区间、职位偏移、`jiaow_content1/2`、`award1/2`（6|交情变化）；9~12 is_appear=0：补建临时对手用的模板行，`is_zm=9` 表示可归属已有外宗，0 表示新建宗门）；`xxrs_xddh_jl` 9 行（按 `id=shenfen` 对应 `base.zhiwei`，award1/2/3 = `17|type|0|count`）；`xxrs_lingy` 30 行按 `type` 1~5 分组（金木水火土灵源）。
+- 状态：`S.xd = {role:[{role,table,state}], idx, state, cur, power, old:[], res:[], awarded}`；state 0 未开始 / 1 进行中 / 2 可完成 / 3 已完成。`rollActions` 每月重置为 null（原版 `initXdInfo`）。
+- 流程：`xdStart`（进入即 state 0→1、`xdGetXtRole` 抽 3 人、`power = power(S)`）→ 每场选 1 人 `xdFight`（`xd.power` 与对手战力比决定胜率，5 胜/6 负；立即结算并 `totalDays -= 1`；胜且 cur==3 或天数≤0 → state 2，负 → state 2 且 power 0）→ `WXddh2` 确定回列表 → `isOver = res.length >= cur || state==2` 时 `btn_next` 可点：state 1 则 `xdNext` 场次 +1 换 3 人；state 2 则转 state 3 开 `WXddh3` 发灵源（`xdGrant`，`awarded` 防重复；`getShowValue` 显示使用后战力）。关闭 `WXddh1` 走 `xdClose`：`endAct(0)`，`state==3` 才移除行动 933。
+- 角色 id 注意：`initNewRole(..., save=false)` 给临时角色的 id 都是 `list.length+1`，可能撞号；`xdSaveRole` 在原版 `saveRole` 基础上，遇 id 已被占用时重新分配 `list.length+1` 起的空号并回写 `role.id`（对局列表用同一对象，后续 setRoleProp/卡片读取都取新 id）。
+- 界面要点：`WXddh1` 3 个固定槽位 `node_info1..3`（非克隆），`btn_yz` 在 state==0 且 `totalDays>0 && !isOver` 时可用；`node_res` 显示获胜/落败（spr_win/spr_lose）。`WXddh`/`WXddh2` 与玄榜同构复用 `stepDriver` + `setPhotoIn`；`WXddh3` 的 `node_res/node_suc` 与 `node_res/node_fail` 二选一显示，灵源类型图标用 `setSpriteSrc(el,'ui','wx0'+type)`（原版 setTypePic → ui/wx01..06）。

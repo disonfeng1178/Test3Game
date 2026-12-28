@@ -72,7 +72,13 @@ python3 -m http.server 8123
 - 引擎：`ltGetRole`（每月抽中 form 12 时触发，对齐 `WLeitai1.getLtRole`：首次从 27/28 号新角色行生成 1 名临时挑战者 `new=true`；之后先从本宗已登场弟子按 `jq1..jq2` + `zhiwei+shenfen_lv1..2` + `zmpos<=5` 匹配 `xxrs_leit`（is_appear=1）最多 2 人，不足 2 再补 1 名新建挑战者）；`ltFight`（胜率同玄榜；1=胜/2=负；结算时把临时角色入册并加入宗门名册、按 `award{1|2}` 改交情、`jiaow_content{1|2}` 写入交往历史、胜利且 `stake>0` 得 `stake × 对手境界` 灵石彩头、`state` 记录结果、`first=true`、本月行动天数 −1）；`ltIgnore`（state=3）；`ltEnsure / ltSave`。
 - 行动入口：form 12（927 擂台战）在 `rollActions` 抽中时刷新挑战者并（无人则不放回池）；主界面点击擂台行动卡 → `WLeitai1`（最多 2 张挑战者卡：头像/名字/战力/气运/灵根/宗门职位/交情/关系/台词/对方添彩/无视/应战；无剩余天数时按钮置灰不可点）→ 应战 → `WLeitai` 对决（双方角色卡 + 战况 4 行步进）→ `WLeitai2` 结果（胜/负 + 与某某交情 ±N + 彩头灵石）→ 确定回列表；关闭列表时 `beginZeroAct(927)`（0 天、only_m 移除）。
 - 自检：`test_engine.mjs` 新增擂台挑战者生成/应战/入册/彩头/不可重复应战/无视/行动池出现 927 等断言；`og_audit.mjs` 扩到 81 个画面状态（挑战者列表、对决、对决完成、结果、战后列表），0 违规 0 JS 异常。
-- 仍未复刻（按建议顺序继续）：仙道大会（`WXddh*`、`xxrs_xddh`）→ 拜访（`WBaifang*`）→ 拍卖会（`WPaimaihang*`）→ 游历（`WYouli*`）→ 秘境（`WMijing*`）→ 宗门试炼（`WZongmensl*`）→ 藏宝阁（`WCangbaoge*`）→ 宗门产业（`WZongmenchanye*`）→ 深渊魔窟（`WSymk*`）→ 宗门禁地（`WZmjd*`）。
+**第七轮已补：仙道大会（`WXddh1` 三选一/三场 / `WXddh` 对决 / `WXddh2` 战果 / `WXddh3` 奖励）**
+
+- 引擎：`xdStart / xdGetXtRole`（原版 `getXtRole1/2`：外宗已登场未陨落弟子 >2 人时按 `jq1..jq2` + `zhiwei+shenfen_lv1..2` 匹配 `xxrs_xddh` is_appear=1 行抽 1 名不重复旧识；不足 3 人从 is_appear=0 的 4 行随机 1 行补建临时对手，`is_zm=9` 时从非 1 号宗门抽一个作为所属，否则新建宗门）；`xdFight`（与原版 `WXddh.getRwd` 一致：胜率同玄榜→5 胜/6 负；临时对手入册、按 `award{1|2}` 改交情、`jiaow_content{1|2}` 写交往记录；胜则剩余战力扣掉对手战力×88%~99%（不足则扣剩余战力×88%~99%，至少 1）；负则战力清零并结束；第 3 场后结束；每场耗时 1 天，天数耗尽也结束）；`xdNext`（下一场：场次+1 刷新 3 人；完成：state 2→3）；`xdGrant / xdAwardInfo`（`xxrs_xddh_jl` 按 `base.zhiwei` 与胜场取 `award1/2/3` → `17|type|0|count` 从 `xxrs_lingy` 该 type 组随机 1 种灵源 ×count 入 `S.ly`，同一届只发一次）；`xdClose`（原版 `endAct(0)`：不扣天数，仅 state==3 才从行动列表移除，未完成关闭可再进入继续）。
+- 行动入口：form 18（933，第 85 月起每 12 个月解锁）→ `startXddh`；`rollActions` 每月重置 `S.xd`（对齐原版 `initXdInfo`）。
+- 界面：`WXddh1`（当前第 N/3 场、本次仙道大会战力剩余、3 张固定槽位对手卡：头像/名字/战力/气运/交情/境界/灵根/宗门+职位/关系、挑战或「获胜/落败」状态、下一场/完成按钮按结束态置灰）；`挑战` → `WXddh`（双方角色卡以 `xd.power` 剩余战力出战 + `xxrs_leit_des[5胜/6负]` 四行步进）→ `WXddh2`（`jiaow_content{胜|负}` 战果文案）→ 确定回 `WXddh1`；`完成` → `WXddh3`（有胜场：本次共取得 N 胜 + 灵源名称/类型图标 `ui/wx0X`/使用后战力/数量；无胜场：未取得胜利）→ 确定关闭并结束行动。
+- 自检：`test_engine.mjs` 新增仙道大会断言（对手生成 1~3 人且为临时角色、必胜 5/必败 6、入册/交情/交往记录/4 行战况、剩余战力扣减、天数−1、场次推进、完成后发灵源且不重复、未完成关闭保留行动、0 胜/3 胜奖励档位）；`og_audit.mjs` 扩到 86 个画面状态（三选一列表、对决、对决完成、战果、战后列表、奖励面板），0 违规 0 JS 异常。
+- 仍未复刻（按建议顺序继续）：拜访（`WBaifang*`）→ 拍卖会（`WPaimaihang*`）→ 游历（`WYouli*`）→ 秘境（`WMijing*`）→ 宗门试炼（`WZongmensl*`）→ 藏宝阁（`WCangbaoge*`）→ 宗门产业（`WZongmenchanye*`）→ 深渊魔窟（`WSymk*`）→ 宗门禁地（`WZmjd*`）。
 
 **多人/社交玩法的实现方案**：见 [`docs/multiplayer-plan.md`](docs/multiplayer-plan.md)（拍卖会/擂台战/玄榜/仙道大会/拜访 的需求拆解、服务端/快照设计、TapTap 小游戏 H5 / TapTap 制造 / TapSDK 三条落地路线与对比）。
 
@@ -101,7 +107,7 @@ tools/
   build_data.mjs      由 tools/source/tables.json 生成 data.js
   test_engine.mjs     规则引擎自检（通过）
   og_flow.mjs         无头 Chrome 交互自检 + 截图（创建→大厅→练功房→藏经阁→信息→破境→功法）
-  og_audit.mjs        文案/布局越界审计 + 逐屏截图（81 个状态，当前 0 违规）
+  og_audit.mjs        文案/布局越界审计 + 逐屏截图（86 个状态，当前 0 违规）
   shot.mjs            页面截图小工具
   source/             原版 xxrs_* 表、_CCSettings（ccsettings.json）、抽取脚本
 ```
@@ -112,7 +118,7 @@ tools/
 node tools/build_data.mjs       # 重建 data.js
 node tools/test_engine.mjs      # 规则引擎自检 + 24 个月模拟（通过）
 node tools/og_flow.mjs <截图目录>   # 真实浏览器点击整个流程（通过，无 JS 报错）
-node tools/og_audit.mjs <截图目录>  # 文案/布局自检：81 个画面状态，逐行检查文字是否越出节点盒/舞台（当前 0 违规）+ 每屏截图
+node tools/og_audit.mjs <截图目录>  # 文案/布局自检：86 个画面状态，逐行检查文字是否越出节点盒/舞台（当前 0 违规）+ 每屏截图
 node tools/prefab_export.mjs ...   # 重新生成 ui-prefabs.js（需要 APK 解包目录）
 ```
 
