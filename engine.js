@@ -47,11 +47,12 @@
         linggen: 0, mz: '', sex: 1, power: 10, lucky: 10, zongming: '', zhiwei: 1, salary: 0,
         xiuwei: 0, state: 1, xianyu: 0, lingshi: 0, xiuweiRadio: 300, revivePoint: 20, reviveTv: 20,
         gameTime: 1, isInit: 0, pjnum: 0, devote: 0, desc: '', pjAdd: 0, zmlv: 1, playCount: 0,
-        useDy: 0, photo: 0, bpower: 0, cysalary: 0, guideId: 1000
+        useDy: 0, photo: 0, bpower: 0, cysalary: 0, xbpm: 0, guideId: 1000
       },
       zm: { zmmz: '', zmid: 1, zmlv: 1, zmRole: [], role: {}, list: [1], obj: {} },
       role: { list: [], obj: {} },
       tfData: null, pendingJw: null,
+      xb: { state: 0, role: [], curRole: 0 }, xbjl: { list: [] }, lt: null,
       gf: { list: [], first: false, power: 0 },
       ls: { list: [], power: 0, point: 0, add: 0 },
       lq: { list: [], power: 0 },
@@ -1049,6 +1050,101 @@
     return { ok: true, msg: '「' + MOD_INFO[key].name + '」提升至 ' + S.mod.wd[key] + ' 点' };
   }
 
+  /* ---------------- 玄榜（WXuanbang / WXuanbang1 / WXuanbang2 / WXbjl） ---------------- */
+  function xbRankList(S, pos) { // pos 1..5：该职位在玄榜上的名次区间 [最差名次, 最好名次]（对齐 WXuanbang1.getRankList）
+    var zm = S.zm.obj[1] || { zmRole: [] }, a = zm.zmRole || [], t = [0, 0], d, i;
+    for (d = pos - 1; d < 5; d++) t[0] += a[d] || 0;
+    for (i = pos; i < 5; i++) t[1] += a[i] || 0;
+    if (t[1] === 0) t[1] = 1; else t[1] += 1;
+    return t;
+  }
+  function xbNumberArr(lo, hi) { var out = []; for (var x = lo; x <= hi; x++) out.push(x); return out; }
+  // 按原版 getXbRole：只用本宗职位 1~5 的已登场弟子（按职位 power 区间归组），给每档随机分配名次
+  function xbBuildRoles(S) {
+    var zm = S.zm.obj[1] || { role: {}, zmlv: 1 }, roles = zm.role || {}, out = [];
+    for (var pos = 1; pos <= 5; pos++) {
+      var rk = xbRankList(S, pos);
+      var posRow = D.zmPos[(((zm.zmlv || 1) - 1) * 11) + (pos - 1)]; if (!posRow) continue;
+      var p2 = pos === 5 ? 99999999999 : posRow.power2;
+      var n = [];
+      Object.keys(roles).forEach(function (k) {
+        if (Number(k) >= 6) return;
+        (roles[k] || []).forEach(function (rid) {
+          var m = S.role.obj[rid]; if (!m) return;
+          if (m.power >= posRow.power1 && m.power <= p2) n.push(m.id);
+        });
+      });
+      if (n.length) {
+        var y = xbNumberArr(rk[1], rk[0]);
+        if ((S.base.zhiwei || 1) < 6 && S.base.xbpm) { var ix = y.indexOf(S.base.xbpm); if (ix >= 0) y.splice(ix, 1); }
+        var c = Math.min(y.length, n.length), yp = U.shuffle(y).slice(0, c), np = U.shuffle(n).slice(0, c);
+        for (var g = 0; g < c; g++) out.push({ id: np[g], rank: yp[g], state: 0 });
+      }
+    }
+    out.sort(function (a, b) { return a.rank - b.rank; });
+    return out;
+  }
+  function xbEnsure(S) {
+    if (!S.xb) S.xb = { state: 0, role: [], curRole: 0 };
+    if (!S.xb.state) { S.xb.role = xbBuildRoles(S); S.xb.curRole = 0; S.xb.state = 1; }
+    return S.xb;
+  }
+  // 战力比 → 胜率（原版 dealWin）：<0.5 必败；0.5~0.9 → 20%；0.9~1 → 50%；≥1 → 110%
+  function xbWinChance(myPower, oppPower) {
+    var d = myPower / Math.max(1, oppPower);
+    if (d < 0.5) return -1; if (d < 0.9) return 0.2; if (d < 1) return 0.5; return 1.1;
+  }
+  // 发起玄榜挑战：写 state（1 胜 / 2 负），胜则交换排名；返回对决数据（3=胜 4=负 的剧情行）
+  function xbFight(S, roleId) {
+    var xb = xbEnsure(S);
+    var entry = xb.role.filter(function (x) { return x.id === roleId; })[0];
+    if (!entry) return { ok: false, msg: '玄榜名单中没有该弟子' };
+    if (entry.state !== 0) return { ok: false, msg: '该弟子已挑战过' };
+    if ((S.base.zhiwei || 1) >= 6) return { ok: false, msg: '当前职位无法进行玄榜挑战' };
+    if (S.base.xbpm && entry.rank > S.base.xbpm) return { ok: false, msg: '只能挑战排名比自己高的弟子' };
+    var opp = S.role.obj[roleId]; if (!opp) return { ok: false, msg: '对手不存在' };
+    var myPower = power(S), t = xbWinChance(myPower, opp.power);
+    var res = Math.random() < t ? 3 : 4;
+    entry.state = res - 2;
+    if (entry.state === 1) { var tr = entry.rank; entry.rank = S.base.xbpm || null; S.base.xbpm = tr; }
+    xb.curRole = roleId;
+    var pool = D.leitDes[res] || D.leitDes[3] || [];
+    var row = U.pick(pool);
+    return { ok: true, res: res, win: res === 3, lines: row ? row.des.split('|') : [], roleId: roleId, myPower: myPower, oppPower: opp.power, rank: S.base.xbpm || null };
+  }
+  function xbjlList(S) {
+    var list = (S.xbjl && S.xbjl.list) || [];
+    return D.xbjl.map(function (r) {
+      var claimed = list.indexOf(r.id) >= 0;
+      var can = !claimed && !!S.base.xbpm && S.base.xbpm <= r.rank;
+      return { id: r.id, rank: r.rank, des: r.des, award: r.award, claimed: claimed, can: can };
+    });
+  }
+  function claimXbjl(S, id) {
+    var row = D.xbjl.filter(function (r) { return r.id === id; })[0]; if (!row) return { ok: false, msg: '无此奖励' };
+    if (!S.xbjl) S.xbjl = { list: [] };
+    if (S.xbjl.list.indexOf(id) >= 0) return { ok: false, msg: '已领取过该奖励' };
+    if (!S.base.xbpm || S.base.xbpm > row.rank) return { ok: false, msg: '玄榜排名不足（需进入前 ' + row.rank + ' 名）' };
+    var parts = String(row.award).split('|').map(Number), type = parts[0], got = [];
+    if (type === 11 || type === 14 || type === 15) {
+      var pool = (type === 11 ? D.gongPool : type === 14 ? D.lingqPool : D.shouPool)[parts[1] + '_' + parts[2]] || [];
+      var table = type === 11 ? D.gong : type === 14 ? D.lingq : D.shou;
+      for (var i = 0; i < (parts[3] || 1); i++) {
+        var rid = U.pick(pool); if (!rid) continue;
+        if (type === 11) addGong(S, rid); else if (type === 14) addLq(S, rid); else addLs(S, rid);
+        var o = table[rid]; got.push(o ? o.name : '');
+      }
+    }
+    S.xbjl.list.push(id);
+    return { ok: true, text: '恭喜获得' + got.join('、'), names: got };
+  }
+  // 0 天行动（玄榜/擂台/仙道大会等）从行动列表进入：直接结算行动（扣 0 天、only_m 移除、可能触发事件）
+  function beginZeroAct(S, actionId) {
+    var a = D.actions.filter(function (x) { return x.id === actionId; })[0]; if (!a) return { ok: false, msg: '未知行动' };
+    if (S.actInfo.actList.indexOf(actionId) < 0) return { ok: false, msg: '本月行动列表中已无此项' };
+    S.actInfo.curAction = a; endAct(S, a.days || 0); return { ok: true };
+  }
+
   /* ---------------- 玩家公开快照（在线排行榜/擂台/拜访等公共数据的最小集合；格式见 docs/snapshot-format.md） ---------------- */
   function publicSnapshot(S, extra) {
     extra = extra || {};
@@ -1093,6 +1189,7 @@
     promoteInfo: promoteInfo, doPromote: doPromote,
     modAdd: modAdd, MOD_CAPS: MOD_CAPS, MOD_INFO: MOD_INFO,
     initNewRole: initNewRole, setRoleProp: setRoleProp, roleJqName: roleJqName, zmPosRow: zmPosRow, ZMPOS_TXT: ZMPOS_TXT,
+    xbEnsure: xbEnsure, xbFight: xbFight, xbBuildRoles: xbBuildRoles, xbWinChance: xbWinChance, xbjlList: xbjlList, claimXbjl: claimXbjl, beginZeroAct: beginZeroAct,
     applyTufaChoice: applyTufaChoice, eventContent: eventContent, publicSnapshot: publicSnapshot,
     addGong: addGong, addLs: addLs, addLq: addLq, addCl: addCl, addDy: addDy,
     UNSUPPORTED: UNSUPPORTED

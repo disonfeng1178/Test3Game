@@ -422,6 +422,7 @@
 
   /* ---------------- 行动入口 ---------------- */
   function onCardClick(a) {
+    if (a.form === 15) return startXuanbang(a);
     if (E.UNSUPPORTED[a.form]) return msg('未复刻', '「' + E.UNSUPPORTED[a.form] + '」在原版依赖 NPC / 独立子系统，本次复刻未包含（点击不消耗天数）。');
     if (a.form === 5) return winLiandf1(a);
     if (a.form === 6) return winDuanzaofan1(a);
@@ -1121,8 +1122,8 @@
     Array.prototype.forEach.call(el.children, function (c) { if (c.classList && c.classList.contains('og-node') && c._base) fix(c); });
   }
   function layoutKids(h) { return Array.prototype.filter.call(h.find('node_layout').children, function (c) { return c.classList && c.classList.contains('og-node'); }); }
-  function stepDriver(h, count, onFinish) {
-    var kids = layoutKids(h);
+  function stepDriver(h, count, onFinish, contPath) {
+    var kids = Array.prototype.filter.call(h.find(contPath || 'node_layout').children, function (c) { return c.classList && c.classList.contains('og-node'); });
     kids.forEach(function (k) { k.style.display = 'none'; });
     var idx = 0, total = Math.min(count, kids.length);
     var btnNext = h.find('btn_next');
@@ -1486,13 +1487,14 @@
   }
 
   /* ================= NPC 社交：角色卡 / 新交往弹窗 WXinjiaow / 突发事件信件 WTufa / 交往 WJiaowang ================= */
-  function rolePhoto(h, path, role) {
-    var spr = h.find(path); if (!spr) return;
-    var img = spr.querySelector('img');
+  function setPhotoIn(el, role) {
+    if (!el) return;
+    var img = el.querySelector('img');
     if (img) { img.src = 'art/icon/' + role.photo + 'rr.png'; return; }
-    var sv = spr.querySelector('.og-sprite');
+    var sv = el.querySelector('.og-sprite');
     if (sv) { sv.style.background = 'url(art/icon/' + role.photo + 'rr.png) center/100% 100% no-repeat'; sv.style.backgroundColor = 'transparent'; sv.style.webkitMaskImage = 'none'; sv.style.maskImage = 'none'; }
   }
+  function rolePhoto(h, path, role) { setPhotoIn(h.find(path), role); }
   function fillRoleCard(h, role, rootKey) {
     var rootP = rootKey || 'node_role';
     rolePhoto(h, rootP + '/node_spr/spr_photo', role);
@@ -1635,6 +1637,132 @@
     return h;
   }
 
+  /* ================= 玄榜：WXuanbang1（榜单/挑战入口）/ WXuanbang（对决）/ WXuanbang2（结果）/ WXbjl（排名奖励） ================= */
+  function startXuanbang(a) {
+    E.xbEnsure(S);
+    var r = E.beginZeroAct(S, a.id); if (!r.ok) return msg('提示', r.msg);
+    save(); var h = winXuanbang1(); refreshHall(); return h;
+  }
+  function winXbjl() {
+    var h = addLayer('WXbjl');
+    var tpl = h.find('node_clone').cloneNode(true); h.hide('node_clone');
+    var host = h.find('lay_sv'); host.dataset.manual = '0';
+    function render() {
+      host.innerHTML = '';
+      E.xbjlList(S).forEach(function (row) {
+        var el = tpl.cloneNode(true); el.style.display = '';
+        setLabel(qp(el, 'lay_info/label_pm/label_pm'), '玄榜进入前' + row.rank + '名');
+        setLabel(qp(el, 'lay_info/label_jl/label_jl'), row.des);
+        var btn = qp(el, 'lay_info/btn_lq');
+        if (btn) {
+          var lab = q(btn, 'Label'); if (lab) setLabel(lab, row.claimed ? '已领取' : '领取');
+          var red = q(btn, 'node_red'); if (red) red.style.display = row.can ? '' : 'none';
+          btn.style.opacity = row.can ? 1 : 0.5;
+          btn.style.pointerEvents = row.can ? 'auto' : 'none';
+          btn.style.cursor = row.can ? 'pointer' : 'default';
+          btn.addEventListener('click', function () {
+            var r = E.claimXbjl(S, row.id); if (!r.ok) return msg('提示', r.msg);
+            save(); refreshHall(); render();
+            msg('领取成功', r.text || '已领取');
+          });
+        }
+        host.appendChild(el);
+      });
+      relayout(h);
+    }
+    h.on('btn_exit', function () { removeLayer(h); });
+    render();
+    return h;
+  }
+  function winXuanbang1() {
+    var h = addLayer('WXuanbang1');
+    var xb = E.xbEnsure(S);
+    var tplRow = h.find('WXuanbang1/node_info').cloneNode(true); h.hide('WXuanbang1/node_info');
+    var content = h.find('WXuanbang1/scr/view/content'); content.dataset.manual = '1';
+    content.style.left = '0px'; content.style.top = '0px'; content.style.bottom = 'auto'; content.style.width = '656px';
+    var view = h.find('WXuanbang1/scr/view'); view.style.overflowY = 'auto'; view.style.overflowX = 'hidden';
+    var pageIdx = 0, pageMax = 0;
+    function curIdx() {
+      var e = 1;
+      if ((S.base.zhiwei || 1) < 6) {
+        e = xb.role.length;
+        if (S.base.xbpm) { for (var i = 0; i < xb.role.length; i++) { var t = xb.role[i].rank || 99999999999; if (S.base.xbpm < t) { e = i; break; } } if (e <= 0) e = 1; }
+      }
+      return e;
+    }
+    function render() {
+      setLabel(h.find('WXuanbang1/node_cur/label_cur'), (S.base.zhiwei || 1) < 6 ? ('自己排名 ' + (S.base.xbpm || '无')) : '无法进行玄榜挑战');
+      var n = xb.role.length;
+      pageMax = Math.max(0, Math.floor((n - 1) / 10));
+      if (pageIdx > pageMax) pageIdx = pageMax;
+      content.innerHTML = '';
+      for (var k = pageIdx * 10; k < pageIdx * 10 + 10 && k < n; k++) {
+        var entry = xb.role[k], role = S.role.obj[entry.id]; if (!role) continue;
+        var el = tplRow.cloneNode(true); el.style.display = '';
+        el.style.position = 'absolute'; el.style.left = '18px'; el.style.top = ((k - pageIdx * 10) * 252) + 'px'; el.style.bottom = 'auto';
+        setPhotoIn(qp(el, 'lay_info/node_spr/spr_photo'), role);
+        setLabel(qp(el, 'lay_info/label_name/label_name'), role.mz);
+        setLabel(qp(el, 'lay_info/label_power/label_power'), showVal(role.power));
+        setLabel(qp(el, 'lay_info/label_jq/label_jq'), role.jq);
+        var rst = D.states[role.state - 1] || D.states[0]; setRich(qp(el, 'lay_info/label_state/label_state'), itemStr(rst.name, rst.grade));
+        var bd = D.bodies.filter(function (b) { return b.id === role.linggen; })[0] || D.bodies[0]; setRich(qp(el, 'lay_info/label_lg/label_lg'), itemStr(pinText(bd.pin) + bd.name, bd.grade));
+        var jq = E.roleJqName(role.jq || 0); setRich(qp(el, 'lay_info/label_gx/label_gx'), itemStr(jq.name, jq.grade));
+        setLabel(qp(el, 'lay_info/label_pm/label_pm'), entry.rank || '无');
+        var ks = entry.state || 0;
+        if (ks === 0 && S.base.xbpm && entry.rank > S.base.xbpm) ks = -1;
+        if ((S.base.zhiwei || 1) >= 6) ks = 1;
+        var btn = qp(el, 'lay_info/btn_yz'), resN = qp(el, 'lay_info/node_res');
+        if (btn) btn.style.display = ks === 0 ? '' : 'none';
+        if (resN) resN.style.display = ks === 2 ? '' : 'none';
+        if (btn && ks === 0) {
+          btn.style.pointerEvents = 'auto'; btn.style.cursor = 'pointer';
+          btn.addEventListener('click', function () { removeLayer(h); winXuanbang(entry); });
+        }
+        content.appendChild(el);
+      }
+      // 空名单提示
+      Array.prototype.slice.call(content.querySelectorAll('[data-hint="1"]')).forEach(function (x) { x.remove(); });
+      if (!n) { var hint = document.createElement('div'); hint.dataset.hint = '1'; hint.style.cssText = 'position:absolute;left:10px;top:40px;width:620px;font-size:26px;line-height:38px;color:#1c3a54;'; hint.textContent = '本宗暂无已登场弟子可上榜。在行动中结交同门（随机行动事件/交往）后，弟子会登上玄榜供你挑战。'; content.appendChild(hint); }
+      content.style.height = Math.max(770, Math.ceil(n / 10) * 252) + 'px';
+      var pgn = h.find('WXuanbang1/node_page'); pgn.style.display = pageMax > 0 ? '' : 'none';
+      if (pageMax > 0) setLabel(h.find('WXuanbang1/node_page/label_page'), (pageIdx + 1) + '/' + (pageMax + 1) + '页');
+      relayout(h);
+    }
+    h.on('WXuanbang1/node_page/btn_left', function () { if (pageIdx > 0) { pageIdx--; render(); } });
+    h.on('WXuanbang1/node_page/btn_right', function () { if (pageIdx < pageMax) { pageIdx++; render(); } });
+    h.on('WXuanbang1/btn_xbjl', function () { winXbjl(); });
+    h.on('WXuanbang1/btn_exit', function () { removeLayer(h); refreshHall(); });
+    pageIdx = Math.floor((curIdx() - 1) / 10);
+    render();
+    return h;
+  }
+  function winXuanbang(entry) {
+    var r = E.xbFight(S, entry.id); if (!r.ok) return msg('提示', r.msg);
+    save();
+    var h = addLayer('WXuanbang');
+    var opp = S.role.obj[entry.id];
+    var sides = [{ photo: S.base.photo, mz: S.base.mz, power: r.myPower, state: S.base.state }, { photo: opp.photo, mz: opp.mz, power: opp.power, state: opp.state }];
+    ['1', '2'].forEach(function (slot, i) {
+      var d = sides[i], p = 'WXuanbang/node_role/' + slot + '/';
+      setPhotoIn(h.find(p + 'spr_photo'), { photo: d.photo });
+      setLabel(h.find(p + 'label_name/label_name'), d.mz);
+      setLabel(h.find(p + 'label_power/label_power'), showVal(d.power));
+      var st = D.states[d.state - 1] || D.states[0];
+      setRich(h.find(p + 'label_state/label_state'), itemStr(st.name, st.grade));
+    });
+    h.hide('btn_confirm');
+    var kids = Array.prototype.filter.call(h.find('WXuanbang/node_des/label_des/lay_des').children, function (c) { return c.classList && c.classList.contains('og-node'); });
+    kids.forEach(function (k, i) { var el = k.querySelector('[data-name="label_des"]'); if (el && r.lines[i] !== undefined) { setLabel(el, r.lines[i]); } });
+    stepDriver(h, r.lines.length, function () { h.show('btn_confirm'); h.hide('btn_next'); }, 'node_des/label_des/lay_des');
+    h.on('btn_confirm', function () {
+      var h2 = addLayer('WXuanbang2');
+      var txt = r.res === 3 ? '你获胜了\n玄榜排名上升至' + (S.base.xbpm || '无') + '名' : '你遗憾落败';
+      setRich(h2.find('node_res/label_res'), txt);
+      h2.on('btn_over', function () { removeLayer(h2); removeLayer(h); winXuanbang1(); });
+    });
+    return h;
+  }
+
   /* ---------------- 窗口注册表 ---------------- */
   var WINS = { WXinxi: winXinxi, WGongfa: winGongfa, WLingshou: function () { winBagList('ls'); }, WLingqi: function () { winBagList('lq'); }, WDanyao: winDanyao, WChuwj: winChuwj, WZongmen: winZongmen, WHurt: winHurt, WJiaowang: winJiaowang };
 
@@ -1682,6 +1810,21 @@
         if (!S.role.list.length) E.initNewRole(S, 1, 1, S.zm.zmid);
         var rid = S.role.list[0];
         return openJwPopup({ roleId: rid, text: '本门' + '<color=#303030>杂役弟子</color>' + S.role.obj[rid].mz + '与你切磋了一番，你俩交情<color=#36A800>+10</color>' });
+      }
+      if (kind === 'Xuanbang1' || kind === 'Xbjl' || kind === 'XuanbangBattle') {
+        // 先批量造出本宗多职位弟子（正常由行动事件逐个结识），确保玄榜有名单
+        var need = [1, 1, 1, 2, 2, 3, 4, 5, 5, 5, 5, 5];
+        need.forEach(function (p) { try { E.initNewRole(S, 1, p, S.zm.zmid); } catch (e) { } });
+        if (S.base.xbpm == null) S.base.xbpm = 0;
+        E.xbEnsure(S);
+        if (!S.xb.role.length) S.xb.role = E.xbBuildRoles(S);
+        if (kind === 'Xuanbang1') return winXuanbang1();
+        if (kind === 'Xbjl') { if (!S.base.xbpm) S.base.xbpm = 5; if (!S.xbjl.list.length) S.xbjl.list = [1]; return winXbjl(); }
+        if (kind === 'XuanbangBattle') {
+          var target = S.xb.role.filter(function (e) { return e.state === 0; })[0] || S.xb.role[0];
+          if (!target) return null;
+          return winXuanbang(target);
+        }
       }
       if (kind === 'Tufa') {
         if (!S.role.list.length) E.initNewRole(S, 1, 1, S.zm.zmid);

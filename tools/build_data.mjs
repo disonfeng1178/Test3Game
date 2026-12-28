@@ -117,6 +117,12 @@ D.actionEvent = groupBy(rows('action_event'), (r) => r.action_id);
 D.tfsj = groupBy(rows('tfsj'), (r) => r.shenfen_lv);
 D.tfsjXz = groupBy(rows('tfsj_xz'), (r) => r.tfsj_id);
 
+// 玄榜 / 擂台（行动事件描述按 type 分组：3=胜、4=负；擂台另有 1/2/5/6）
+D.leitDes = groupBy(rows('leit_des'), (r) => r.type);
+for (const k in D.leitDes) D.leitDes[k] = D.leitDes[k].map((r) => ({ id: r.id, type: r.type, des: r.des }));
+D.xbjl = rows('xbjl').map((r) => ({ id: r.id, rank: r.rank, des: r.des, award: r.award }));
+D.leit = rows('leit').map((r) => ({ id: r.id, is_appear: r.is_appear, jq1: r.jq1, jq2: r.jq2, shenfen_lv1: r.shenfen_lv1, shenfen_lv2: r.shenfen_lv2, stake: r.stake, content: r.content, jiaow_content1: r.jiaow_content1, jiaow_content2: r.jiaow_content2, award1: r.award1, award2: r.award2 }));
+
 const js = '// 自动生成: node tools/build_data.mjs (数据来源 tools/source/tables.json)\nwindow.GAME_DATA = ' + JSON.stringify(D) + ';\n';
 writeFileSync(join(here, '../data.js'), js);
 console.log('data.js bytes:', js.length, 'tables:', Object.keys(D).length);

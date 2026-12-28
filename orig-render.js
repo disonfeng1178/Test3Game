@@ -327,12 +327,13 @@
     var ax = nd.ax, ay = nd.ay, type = c.type | 0;
     if (!type) return;
     var kids = [];
-    for (var i = 0; i < el.children.length; i++) { var k = el.children[i]; if (k.classList && k.classList.contains('og-node') && k._nd && k.style.display !== 'none') kids.push(k); }
+    for (var i = 0; i < el.children.length; i++) { var k = el.children[i]; if (k.classList && k.classList.contains('og-node') && k.style.display !== 'none') kids.push(k); }
     if (!kids.length) return;
     var padL = c.padL || 0, padR = c.padR || 0, padT = c.padT || 0, padB = c.padB || 0, spX = c.spX || 0, spY = c.spY || 0;
     var W = base.w, H = base.h;
     var cw = [], ch = [];
-    kids.forEach(function (k) { cw.push(k._curW != null ? k._curW : k._nd.w); ch.push(k._curH != null ? k._curH : k._nd.h); });
+    // 克隆节点没有 _nd/_base，退回读取内联样式宽高
+    kids.forEach(function (k) { cw.push(k._curW != null ? k._curW : (k._nd ? k._nd.w : (parseFloat(k.style.width) || 0))); ch.push(k._curH != null ? k._curH : (k._nd ? k._nd.h : (parseFloat(k.style.height) || 0))); });
     function place(k, left, top, w, h) {
       k.style.left = left + 'px';
       k.style.top = 'auto';

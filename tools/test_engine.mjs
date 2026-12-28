@@ -339,4 +339,40 @@ console.log(`24个月模拟: 境界=${D.states[S5.base.state - 1].name} 战力=$
   console.log('NPC/交情/事件/月事件/快照 OK；样例事件:', SN.pendingJw.text.replace(/<[^>]+>/g, '').slice(0, 46), '| 回信:', tr.text.replace(/<[^>]+>/g, '').slice(0, 40));
 }
 
+// ===== 玄榜：名单 / 对决 / 换排名 / 排名奖励 / 0 天行动 =====
+{
+  const SX = E.newState(); E.confirmCandidate(SX, E.rollCandidates(SX)[0], { linggen: 1101, modOn: false });
+  [1, 2, 3, 4, 5].forEach((p) => E.initNewRole(SX, 1, p, SX.zm.zmid));
+  E.xbEnsure(SX);
+  assert.ok(SX.xb.role.length >= 1, '玄榜名单非空');
+  assert.ok(SX.xb.role.every((e) => e.rank >= 1 && e.state === 0), '名单名次有效且未挑战');
+  for (let i = 1; i < SX.xb.role.length; i++) assert.ok(SX.xb.role[i - 1].rank <= SX.xb.role[i].rank, '名单按名次升序');
+  const loseE = SX.xb.role[0], loseOpp = SX.role.obj[loseE.id];
+  loseOpp.power = 99999999;
+  const fr = withRandom(0.5, () => E.xbFight(SX, loseE.id));
+  assert.ok(fr.ok && fr.win === false && fr.res === 4 && loseE.state === 2 && SX.base.xbpm === 0, '战力<对手一半必败，排名不变');
+  assert.ok(fr.lines.length >= 1, '败北剧情行');
+  assert.equal(E.xbFight(SX, loseE.id).ok, false, '同一弟子不能重复挑战');
+  const winE = SX.xb.role.filter((e) => e.state === 0).sort((a, b) => a.rank - b.rank)[0];
+  SX.role.obj[winE.id].power = 1;
+  const beforeRank = winE.rank;
+  const wr = withRandom(0.5, () => E.xbFight(SX, winE.id));
+  assert.ok(wr.ok && wr.win === true && wr.res === 3 && winE.state === 1, '战力远高于对手必胜');
+  assert.equal(SX.base.xbpm, beforeRank, '获胜后我的名次 = 对手原名次');
+  assert.equal(winE.rank, null, '落败者原无名次 → 变为无');
+  assert.ok(SX.base.xbpm >= 1);
+  const jl = E.xbjlList(SX);
+  const canRow = jl.filter((r) => r.can)[0];
+  if (canRow) {
+    const cr = E.claimXbjl(SX, canRow.id);
+    assert.ok(cr.ok, '领取玄榜排名奖励: ' + JSON.stringify(cr));
+    assert.equal(E.claimXbjl(SX, canRow.id).ok, false, '同一奖励不能重复领取');
+    assert.ok(SX.xbjl.list.includes(canRow.id));
+  }
+  SX.actInfo.totalDays = 30; SX.actInfo.actList = [930]; SX.actInfo.curAction = null;
+  const z = E.beginZeroAct(SX, 930);
+  assert.ok(z.ok && !SX.actInfo.actList.includes(930) && SX.actInfo.totalDays === 30, '玄榜行动：扣 0 天、用后从行动列表移除');
+  console.log('玄榜 OK：名单', SX.xb.role.length, '人；获胜名次', SX.base.xbpm, '；奖励可领数', jl.filter((r) => r.can).length);
+}
+
 console.log('\n全部引擎自检通过 ✔');

@@ -130,3 +130,11 @@ node tools/prefab_list.mjs WGongfa                        # 只列带文字/按�
 - 文案占位：`fmtArgs` 复刻原版 `String.prototype.format`（按 `%` 顺序吃掉前一个字符替换，所以模板里的字母只是占位符顺序标签：`y%`宗门名、`z%`职位、`x%`名字、`k%`交情、`q%`他/她）。`eventContent` 按原版 `dealEventContent` 先做 `y%/z%/x%` 再 `dealJwSex` 再 `k%`。
 - UI：`refreshHall` 控制 `btn_tf` 显隐；只有顶层只剩 VHall 时才会把 `S.pendingJw` 弹出为 `WXinjiaow`（所以执行窗口打开期间不会误弹，关闭窗口调用 `refreshHall()` 后再弹）；`winJiaowang` 的左右两个列表容器都叫 `…/scr/view/content`（左侧 `WJiaowang/scr/view/content`、过往 `WJiaowang/node_role/scr/view/content`），必须用带层名的完整路径 `find`，并把 content 的 `top:0;bottom:auto` 改到 view 顶部，否则克隆按钮会跑到可视区上方。
 - 快照：`publicSnapshot(S, extra)` 与 `docs/snapshot-format.md`（`xxrs.snapshot/1`）；`__og.snapshot()` 调试。
+
+
+## 9. 第五轮：玄榜（WXuanbang1 / WXuanbang / WXuanbang2 / WXbjl）
+
+- 数据：`xxrs_leit_des` 按 `type` 分组（3=胜、4=负的 4 句战况）；`xxrs_xbjl` 12 条（rank 门槛 + des + award `14|kind|pin|count`）。
+- 引擎：`xb.role = [{id, rank, state}]`（state 0 未挑战 / 1 胜 / 2 负）；`base.xbpm` 我的名次（0=无）。`xbBuildRoles` 复刻 `WXuanbang1.getXbRole`：遍历本宗 `zm.role` 中职位 1~5 的弟子，按职位 t 的 power 区间（t=5 上限无穷）归组 → 用 `getRankList(t)` 得到名次区间 → 剔除已被我占据的名次 → 随机配对。`xbFight` 复刻 `dealWin` 与 `WXuanbang.getRwd`：`res`=3 胜 / 4 负、`entry.state = res-2`、胜则 `swap(entry.rank, base.xbpm)`。
+- UI 细节：`WXuanbang1` 的行模板 `node_info` 克隆进 `scr/view/content`（manual，每行 252px，content 宽改 656 对齐 view）；行内 photo 用 `lay_info/node_spr/spr_photo`，`label_lg/label_state/label_gx` 为富文本；`btn_yz` 仅当 `state==0 且（无排名或对手 rank < 我）` 时可见；`node_res` 表示落败；`zhiwei>=6` 时全部隐藏挑战并显示"无法进行玄榜挑战"。`WXuanbang` 对决窗口用 `stepDriver(..., 'node_des/label_des/lay_des')` 步进 4 句；`WXuanbang2.btn_over` 关闭结果与对决并重新打开 `WXuanbang1`。`WXbjl` 把 `node_clone` 克隆进 `lay_sv`（竖向 Layout, resize=1），所以渲染器布局器现在兼容克隆节点（读内联宽高代替 `_nd`），并修正了 `layoutEl` 过滤孩子时误要求 `_nd` 的问题。
+- 行动入口：form 15（id 930）在 `onCardClick` 里走 `startXuanbang`：`xbEnsure` → `beginZeroAct`（0 天、only_m 移除、事件判定）→ 打开 `WXuanbang1`。

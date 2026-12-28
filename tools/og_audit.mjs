@@ -289,6 +289,19 @@ try {
   await click('btn_xz1'); await sleep(180); await audit('44b-tufa-result'); await shot('44b-tufa-result');
   await click('btn_exit'); await sleep(120);
 
+  // ===== 玄榜：榜单 / 排名奖励 / 对决 / 结果 =====
+  await openAudit('Xuanbang1'); await audit('45-xuanbang1'); await shot('45-xuanbang1');
+  await click('btn_xbjl'); await sleep(180); await audit('46-xbjl'); await shot('46-xbjl');
+  await click('btn_exit'); await sleep(140);
+  const yzClicked = await ev(`(function(){ var h=window.__og.layers().slice(-1)[0]; var els=h.root.querySelectorAll('[data-path$="btn_yz"]'); for (var i=0;i<els.length;i++){ var e=els[i]; if (e.style.display!=='none' && e.offsetParent!==null){ e.click(); return 'ok'; } } return 'none'; })()`);
+  if (yzClicked !== 'ok') console.log('WARN: 玄榜无可用挑战按钮:', yzClicked);
+  await sleep(260); await audit('47-xuanbang-battle'); await shot('47-xuanbang-battle');
+  for (let i = 0; i < 4; i++) { await click('btn_next'); await sleep(60); }
+  await audit('47b-xuanbang-battle-done'); await shot('47b-xuanbang-battle-done');
+  await click('btn_confirm'); await sleep(240); await audit('48-xuanbang-result'); await shot('48-xuanbang-result');
+  await click('btn_over'); await sleep(280); await audit('49-xuanbang1-after'); await shot('49-xuanbang1-after');
+  await click('btn_exit'); await sleep(150);
+
   // 输出报告
   let total = 0;
   for (const tag in report) {
