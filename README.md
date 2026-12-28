@@ -26,7 +26,7 @@ python3 -m http.server 8123
 4. **行动流程**：
    - 点卡片 → 原版 `node_use_days`（滑杆自选天数：练功房/探索/采药）或 `node_use_days2`（固定天数确认：藏经阁）→ 执行；
    - 结果用原版 `PActRes` 弹窗；练功房第 6 月起出现原版"广告 x3修为"按钮；探索遭遇用 `PActRes` 双按钮（捕捉/击杀）；
-   - 已实现行动：藏经阁、练功房、地点探索（捕捉/击杀/受伤）、采药、炼丹、炼器、宗门任务、玄榜、擂台战、仙道大会、拜访；其余行动（拍卖会、游历…）卡片可点但提示"未复刻"，不扣天数；
+   - 已实现行动：藏经阁、练功房、地点探索（捕捉/击杀/受伤）、采药、炼丹、炼器、宗门任务、玄榜、擂台战、仙道大会、拜访、拍卖会、游历；其余行动（秘境、宗门试炼、藏宝阁、宗门产业、深渊魔窟、宗门禁地）卡片可点但提示"未复刻"，不扣天数；
    - 下月：有剩余天数时弹原版 `WXiayue` 确认；月结弹窗显示月俸与本月记事。
 5. **信息 `WXinxi`**：全部字段（名字/战力/气运/灵根/境界/修为进度/成功率/宗门/月俸/简介/背包统计）→ 破境进入 **`WXinxi1`**：当前→下一境界、上限变化、消耗修为、成功率、破境丹（每次 +1 枚）、破境按钮 → 原版 `WXinxi3`（成功）或 `WXinxi4`（失败）。
 6. **功法 `WGongfa`**：已修炼/未修炼/融合三个页签；卡片（原版 `node_clone_sy` 模板）：属性图标、名字、品阶、层数、战力、修为消耗、修炼/升层按钮+红点、已满/属性不匹配提示；融合页用原版模板选择未修炼功法融合。
@@ -91,23 +91,31 @@ python3 -m http.server 8123
 - 行动入口：form 7（922，第 25 月起每 4 个月，耗时 3 天、`only_m`）→ 首次点行动卡走原版 `showUseDays2` 确认框（「进入拍卖会可参与竞拍」）→ `startPaimaihang`；本月拍卖会进行中再次点卡直接回到 `WPaimaihang`。
 - 界面：`WPaimaihang` 原版主窗口——标题「第 N 场」、下档境界提示「XX可参加第 N+1 场」、`New ScrollView` 可滚动 3×2 商品卡（可点击的富文本下划线物品名「名字x数量」、品阶「黄/玄/地/天/帝级·下品~变异」、竞拍需 `showVal` 金额 + 灵石/仙玉图标、成功率；勾选后显示原版勾选角标与底部「本场竞拍累计需 N 灵石 N 仙玉」；余额不足时隐藏勾选框显示「灵石不足/仙玉不足」，已选中的仍可取消）、`离开/竞拍/下一场`（竞拍无勾选时置灰；下一场到上限时置灰）；`WPaimaihang1` 拍卖结果——原版结果面板、每张中拍/失败条目（成功「竞拍XX*N成功」；失败「竞拍XX*N失败返还N」+ 灵石/仙玉图标）、底部「进入下一场 / 本次拍卖会结束,离开拍卖会 / 当前境界无法进入下一场，离开拍卖会」与确定按钮（非终场回主窗口下一场，终场回大厅）。
 - 自检：`test_engine.mjs` 新增拍卖会断言（首次进入扣 3 天、6 张卡/升序/真实物品、余额不足与未勾选拒绝、成功扣款与五种物品入包、成交记录、第 2 场失败返还、终场文案/移除行动/不额外扣天/写日志 104、中途退出、下一场与上限拒绝、气运加成档位）；`og_audit.mjs` 扩到 103 个画面状态（主窗口、勾选与合计、第 1 场结果、第 2 场主窗口、勾选、终场结果、结束回大厅），0 违规 0 JS 异常。
-- 仍未复刻（按建议顺序继续）：游历（`WYouli*`）→ 秘境（`WMijing*`）→ 宗门试炼（`WZongmensl*`）→ 藏宝阁（`WCangbaoge*`）→ 宗门产业（`WZongmenchanye*`）→ 深渊魔窟（`WSymk*`）→ 宗门禁地（`WZmjd*`）。
+**第九轮已补：游历（`WYouli1` 出发前选同伴 / `WYouli2` 邀请选人 / `WYouli3` 邀请失败 / `WYouli` 游历事件 / `WYouli4` 奖励汇总）**
+
+- 数据：`xxrs_youl` 2028 行按 `type` 分组（1 修为、2 灵石、3 仙玉、4 灵花、6 同伴交情、11 功法、12 灵草、13 筑材、14 灵器、99 意外/受伤），按 `form` 1~4（同行人数+1）、`is_sex`（type 6 按同行者性别构成）、`state1..state2`（境界区间）、`day`（耗时）、`is_end`（0 普通 / 1 结束 / 2 受伤 / 3 重伤）；`xxrs_youl_rate` 10 行（`form=1` 8 种选项图标 `1tttt~14tttt` 与区间，`form=2` 第 1 行 id9 = 同伴交情事件 10%，`form=3` 第 1 行 id10 = 第 5 天后 10% 意外事件）。
+- 引擎（`ylBegin / ylCancel / ylInviteList / ylInvite / ylOpen / ylMakeEvent / ylPick / ylSummary / ylEnd / ylEnsure`，`S.ylInfo = {role, roleCount, refuse, rwd, state, event, days, day, des, sexType, pending}`，每月 `rollActions` 重置）：`ylBegin` 对齐 `WYouli1.init`（出发前不扣天，只记 `days=15`）；`ylInviteList` 本宗/外宗中 `jq>0` 的未陨落修士；`ylInvite` 对齐 `checkInvite`（`|双方境界差|` ≤4→20%、≤8→40%、≤12→60%、≤16→80%、否则 99% 接受；拒绝给 5 句随机文案并记录 `refuse`；`sexType` 同/异性构成）；`ylMakeEvent` 对齐 `getNewEvent`（随机 1~3 个 `form=1` 图标槽并洗牌 3 槽）；`ylPick` 对齐 `dealEvent`（先按 `ylRateByForm(3/2)` 判定题 10 号意外 / 9 号同伴交情事件 → 按 `type` 池筛 `state1<=境界<=state2`、剩余天数≥`day`、`roleCount+1==form`、type6 按 `sexType` 筛 `is_sex` → 随机事件行 → 标记选中/未选 → 发奖 `dealRewardInfo2`+`getTableAward`（修为按 `xiuweiRadio/100`、灵石、仙玉、灵花/灵草/筑材入包、战功、功法、灵器、同伴交情、`is_end==0` 才发奖）、文本占位符替换 `k%/t%/m%/b%/d%/p%`、`type 6` 写同伴交往记录、action 耗时 `totalDays-=day`、`day+=day`、`day>=days` 或 `is_end>0` → `state=2`、`is_end>1` → 受伤（轻/重/致命））；`ylSummary` 对齐 `WYouli4.setRwdText`（修为/灵石/仙玉/宗门贡献累计 + 物品按 id 合并数量）；`ylEnd` 清空状态并 `endAct(0)`（不扣天、移除 924、触发 rate 事件）。
+- 行动入口：form 9（924，第 10 月起每 4 个月，耗时 15 天、`only_m`）→ 点击行动卡 `startYouli`：`state==0` 打开 `WYouli1`，`state>0`（中途刷新/重进）直接回到 `WYouli`。
+- 界面：`WYouli1`（`每次游历耗时15天`、`可邀请3位交情>0的同伴一起游历`、3 个角色槽/空槽「+」按钮：头像、名字、战力、气运、交情、境界、灵根、宗门+职位、关系；`开始游历`/关闭）；空槽点「+」→ `WYouli2` 选人（`邀请` 标题、本宗/修真界页签、6 种排序、4 列卡片；已邀请/已拒绝者显示原版 `btn_1/btn_2` 不可再点；无可用候选提示「没有可以邀请的同伴」）；被拒 → `WYouli3`「邀请失败」+ 随机拒绝文案 → 确定回选人窗口并刷新；`WYouli` 原版游历画卷（无退出按钮：3 列选项卡片横向滚动：图标/选中「y」/未选「n」/历史「tip」，底部文本行按实际换行高度自动排布并可滚动、`本次游历已进行N/15天`；点选项 → 立即结算并进入下一批，直到 `day>=15` 或意外结束；`完成` 仅在结束时可用）→ `WYouli4`「本次游历获得」奖励汇总富文本（`确定` → `ylEnd` 并关闭 `WYouli`/回大厅）。
+- 自检：`test_engine.mjs` 新增游历断言（出发前不扣天、邀请接受/拒绝/重复/交情门槛、待选 3 槽、修为/功法/灵草/筑材/灵器入包与汇总、同伴交情事件 id9、第 5 天后意外事件 id10 结束与受伤、满 15 天自然结束、汇总文案、`ylEnd` 移除 924 且不额外扣天、月初重置）；`og_audit.mjs` 扩到 111 个画面状态（出发前选同伴、邀请选人、邀请失败、同伴入队、游历事件、多轮结算、奖励汇总、结束回大厅），0 违规 0 JS 异常。另修复 `luckyRate` 在 `D.lucky` 改为对象行后出现 `NaN` 的概率计算隐患。
+
+- 仍未复刻（按建议顺序继续）：秘境（`WMijing*`）→ 宗门试炼（`WZongmensl*`）→ 藏宝阁（`WCangbaoge*`）→ 宗门产业（`WZongmenchanye*`）→ 深渊魔窟（`WSymk*`）→ 宗门禁地（`WZmjd*`）。
 
 **多人/社交玩法的实现方案**：见 [`docs/multiplayer-plan.md`](docs/multiplayer-plan.md)（拍卖会/擂台战/玄榜/仙道大会/拜访 的需求拆解、服务端/快照设计、TapTap 小游戏 H5 / TapTap 制造 / TapSDK 三条落地路线与对比）。
 
-**未复刻的原版玩法**：游历、宗门试炼、秘境、藏宝阁、宗门产业、深渊魔窟、宗门禁地，以及天赐宝札/评价/内购等；已实现：藏经阁～宗门任务、NPC 交情/信件/突发事件、玄榜、擂台战、仙道大会、拜访、拍卖会。
+**未复刻的原版玩法**：宗门试炼、秘境、藏宝阁、宗门产业、深渊魔窟、宗门禁地，以及天赐宝札/评价/内购等；已实现：藏经阁～宗门任务、NPC 交情/信件/突发事件、玄榜、擂台战、仙道大会、拜访、拍卖会、游历。
 
 ## 目录
 
 ```
 index.html          原版 UI 版入口（加载 data.js, engine.js, ui-prefabs.js, orig-render.js, orig-game.js）
 orig.css            舞台样式（仅全屏容器与重置按钮）
-ui-prefabs.js       49 个原版 prefab 的归一化布局 + 107 个 SpriteFrame（tools/prefab_export.mjs 生成）
+ui-prefabs.js       119 个原版 prefab 的归一化布局 + 138 个 SpriteFrame（tools/prefab_export.mjs 生成）
 orig-render.js      prefab → DOM 渲染器（750×1334，自适应缩放）
 orig-game.js        游戏胶水：图层栈、创建流程、VHall、行动流、信息/破境/功法窗口（WINS 注册表）
 orig-preview.html   ?p=PrefabName 单独预览任意 prefab（调试）
 art/                原版贴图（ui/ icon/ devil/ differ/ internal，来自 APK raw-assets）
-data.js             43 张原版数据表（规则用）
+data.js             55 张原版数据表（规则用）
 engine.js           规则引擎（原版规则 1:1；legacy 的改造字段默认关闭）
 docs/gameplay.md    原版玩法分析
 docs/orig-ui-rebuild.md  原版 UI 复刻方案与接线说明
@@ -120,7 +128,7 @@ tools/
   build_data.mjs      由 tools/source/tables.json 生成 data.js
   test_engine.mjs     规则引擎自检（通过）
   og_flow.mjs         无头 Chrome 交互自检 + 截图（创建→大厅→练功房→藏经阁→信息→破境→功法）
-  og_audit.mjs        文案/布局越界审计 + 逐屏截图（103 个状态，当前 0 违规）
+  og_audit.mjs        文案/布局越界审计 + 逐屏截图（111 个状态，当前 0 违规）
   shot.mjs            页面截图小工具
   source/             原版 xxrs_* 表、_CCSettings（ccsettings.json）、抽取脚本
 ```
@@ -131,7 +139,7 @@ tools/
 node tools/build_data.mjs       # 重建 data.js
 node tools/test_engine.mjs      # 规则引擎自检 + 24 个月模拟（通过）
 node tools/og_flow.mjs <截图目录>   # 真实浏览器点击整个流程（通过，无 JS 报错）
-node tools/og_audit.mjs <截图目录>  # 文案/布局自检：103 个画面状态，逐行检查文字是否越出节点盒/舞台（当前 0 违规）+ 每屏截图
+node tools/og_audit.mjs <截图目录>  # 文案/布局自检：111 个画面状态，逐行检查文字是否越出节点盒/舞台（当前 0 违规）+ 每屏截图
 node tools/prefab_export.mjs ...   # 重新生成 ui-prefabs.js（需要 APK 解包目录）
 ```
 

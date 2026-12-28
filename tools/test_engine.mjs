@@ -573,4 +573,106 @@ console.log(`24个月模拟: 境界=${D.states[S5.base.state - 1].name} 战力=$
   console.log('拍卖会 OK：6 卡/' + '2 场；气运加成 ' + luck + '；终场日志 ' + (SP.dialog.length ? '有' : '无'));
 }
 
+// ===== 游历：同伴邀请 / 事件选择 / 奖励 / 意外受伤 / 汇总 / 结束移除 =====
+{
+  const SY = E.newState(); E.confirmCandidate(SY, E.rollCandidates(SY)[0], { linggen: 1101, modOn: false });
+  const a1 = E.initNewRole(SY, 1, 1, SY.zm.zmid), a2 = E.initNewRole(SY, 1, 2, SY.zm.zmid), a3 = E.initNewRole(SY, 1, 1);
+  SY.role.obj[a1].jq = 100; SY.role.obj[a2].jq = 100; SY.role.obj[a3].jq = 100;
+  SY.base.state = 1; SY.base.lingshi = 0; SY.base.xiuwei = 0;
+  SY.actInfo.totalDays = 30; SY.actInfo.actList = [924]; SY.actInfo.curAction = null;
+  const yb = E.ylBegin(SY, 924);
+  assert.ok(yb.ok && yb.state === 0 && yb.days === 15 && SY.actInfo.totalDays === 30, '游历出发前不扣天');
+  SY.role.obj[a2].jq = 0;
+  const il = E.ylInviteList(SY);
+  assert.ok(il.same.includes(a1) && il.other.includes(a3) && !il.same.includes(a2), '邀请列表按本宗/外宗分组且只含交情>0');
+  SY.role.obj[a2].jq = 100;
+  const iv1 = withRandom(0, () => E.ylInvite(SY, 0, a1));
+  assert.ok(iv1.ok && iv1.accepted && SY.ylInfo.role[0] === a1 && SY.ylInfo.roleCount === 1 && SY.ylInfo.sexType >= 1, '邀请接受写入槽位与性别类型');
+  assert.equal(withRandom(0, () => E.ylInvite(SY, 1, a1)).ok, false, '已邀请不可重复');
+  const iv2 = withRandom(0.9999, () => E.ylInvite(SY, 1, a2));
+  assert.ok(iv2.ok && !iv2.accepted && SY.ylInfo.refuse.includes(a2) && iv2.text && iv2.text.indexOf('拒绝') >= 0, '邀请拒绝记录并给文案');
+  assert.equal(withRandom(0, () => E.ylInvite(SY, 1, a2)).ok, false, '已拒绝不可重复');
+  SY.role.obj[a3].jq = 0; assert.equal(withRandom(0, () => E.ylInvite(SY, 1, a3)).ok, false, '交情<=0 不可邀请'); SY.role.obj[a3].jq = 100;
+  SY.ylInfo.state = 1; const yo = E.ylOpen(SY);
+  assert.ok(yo.state === 1 && yo.pending && yo.pending.length === 3, '开始游历生成 3 槽待选');
+  assert.ok(yo.pending.filter(Boolean).length >= 1 && yo.pending.filter(Boolean).every((x) => x.id >= 1 && x.id <= 8 && x.state === 0), '待选槽来自 form=1 的 1~8 号类型');
+  const yb2 = E.ylBegin(SY, 924);
+  assert.ok(yb2.ok && yb2.state === 1 && SY.actInfo.totalDays === 30, '再次进入直接回到进行中的游历');
+  function resetPick(st, id) {
+    st.ylInfo.state = 1; st.ylInfo.role = []; st.ylInfo.roleCount = 0; st.ylInfo.sexType = 0; st.ylInfo.day = 0; st.ylInfo.days = 15;
+    st.ylInfo.pending = [{ id: id, state: 0 }, null, null]; st.actInfo.totalDays = 30;
+    st.ylInfo.event = []; st.ylInfo.des = []; st.ylInfo.rwd = [];
+  }
+  resetPick(SY, 1); const xw0 = SY.base.xiuwei, d0 = SY.actInfo.totalDays;
+  const p1 = withRandom(0.5, () => E.ylPick(SY, 0));
+  assert.ok(p1.ok && p1.type === 1 && SY.ylInfo.event.length === 1 && SY.ylInfo.event[0][0].state === 1, '选中事件写入历史并标记选中');
+  assert.ok(SY.base.xiuwei > xw0 && SY.ylInfo.rwd[0].length === 1, '修为事件发放修为并记入汇总');
+  assert.equal(SY.actInfo.totalDays, d0 - p1.row.day, '事件耗时从本月天数扣除');
+  assert.equal(SY.ylInfo.day, p1.row.day, '游历已进行天数累加');
+  assert.ok(p1.text && !/(k%|t%|m%|b%|d%|p%)/.test(p1.text), '事件文本已替换全部占位符');
+  resetPick(SY, 5); const g0 = SY.gf.list.length;
+  const pg = withRandom(0.5, () => E.ylPick(SY, 0));
+  assert.ok(pg.ok && pg.type === 11 && SY.gf.list.length > g0 && SY.ylInfo.rwd[7].length >= 1, '功法事件入包并记入汇总');
+  resetPick(SY, 6);
+  const pl = withRandom(0.5, () => E.ylPick(SY, 0));
+  assert.ok(pl.ok && pl.type === 12 && SY.ylInfo.rwd[4] && SY.ylInfo.rwd[4][0][1] >= 1 && SY.lc[SY.ylInfo.rwd[4][0][0]], '灵草事件入包并记入汇总');
+  resetPick(SY, 7);
+  const pz = withRandom(0.5, () => E.ylPick(SY, 0));
+  assert.ok(pz.ok && pz.type === 13 && SY.ylInfo.rwd[6] && SY.ylInfo.rwd[6].length === 1 && SY.zc[SY.ylInfo.rwd[6][0][0]], '筑材事件入包并记入汇总');
+  resetPick(SY, 8); const q0 = SY.lq.list.length; const pq = withRandom(0.5, () => E.ylPick(SY, 0));
+  assert.ok(pq.ok && pq.type === 14 && SY.lq.list.length > q0 && SY.ylInfo.rwd[8].length >= 1, '灵器事件入包并记入汇总');
+  // 同伴交情事件（form=2 组第 1 行 id9：roleCount>0 且随机命中 1..1000 → random=0）
+  {
+    const c = SY.role.obj[a1]; c.sex = SY.base.sex; c.jq = 0; c.jw = [];
+    SY.ylInfo.state = 1; SY.ylInfo.role = [a1]; SY.ylInfo.roleCount = 1; SY.ylInfo.sexType = 1; SY.ylInfo.day = 0; SY.ylInfo.days = 15;
+    SY.ylInfo.pending = [{ id: 1, state: 0 }, null, null]; SY.actInfo.totalDays = 30; SY.ylInfo.event = []; SY.ylInfo.des = []; SY.ylInfo.rwd = [];
+    const p6 = withRandom(0, () => E.ylPick(SY, 0));
+    assert.ok(p6.ok && p6.type === 6 && c.jq === Number(String(p6.row.award).split('|')[1]) && c.jq > 0 && c.jw.length >= 1, '同伴事件：交情按 award 增加并写入交往记录');
+    assert.ok(p6.text.indexOf('m%') < 0 && p6.text.indexOf('k%') < 0 && p6.text.indexOf(c.mz) >= 0, '同伴事件文案替换 m%/k%');
+    assert.equal(SY.ylInfo.event[0][0].id, 9, '命中 form=2 组第 1 行（id9）');
+  }
+  // 意外/受伤事件（form=3 组第 1 行 id10：day>=5 且随机命中 1..1000 → random=0）
+  {
+    SY.hurtInfo = { state: 0, rate: 0, day: 0 };
+    SY.ylInfo.state = 1; SY.ylInfo.role = []; SY.ylInfo.roleCount = 0; SY.ylInfo.sexType = 0; SY.ylInfo.day = 5; SY.ylInfo.days = 15;
+    SY.ylInfo.pending = [{ id: 1, state: 0 }, null, null]; SY.actInfo.totalDays = 20; SY.ylInfo.event = []; SY.ylInfo.des = []; SY.ylInfo.rwd = [];
+    const p99 = withRandom(0, () => E.ylPick(SY, 0));
+    assert.ok(p99.ok && p99.type === 99 && SY.ylInfo.event[0][0].id === 10, '游历第 5 天后命中 form=3 组第 1 行（id10 意外）');
+    assert.ok(SY.ylInfo.state === 2 && SY.ylInfo.pending === null, '意外事件（is_end>0）立即结束游历');
+    assert.ok(p99.text.indexOf('游历结束') >= 0 && p99.text.indexOf('p%') < 0, '意外事件文案显示游历结束');
+    if (p99.row.is_end > 1) assert.ok(SY.hurtInfo.state >= 1, 'is_end>1 触发受伤');
+    assert.equal(SY.actInfo.totalDays, 20 - p99.row.day, '意外事件同样扣除耗时');
+  }
+  // 自然结束：持续选事件直到 15 天
+  {
+    SY.hurtInfo = { state: 0, rate: 0, day: 0 };
+    SY.ylInfo = { role: [], roleCount: 0, refuse: [], rwd: [], state: 1, event: [], days: 15, day: 0, des: [], sexType: 0, pending: null };
+    SY.actInfo.totalDays = 30; SY.actInfo.actList = [924];
+    const ran = Math.random; Math.random = () => 0.5;
+    try {
+      E.ylOpen(SY);
+      let guard = 0;
+      while (SY.ylInfo.state !== 2 && guard++ < 40) {
+        const slot = SY.ylInfo.pending.findIndex(Boolean);
+        assert.ok(slot >= 0, '未结束时始终有待选事件');
+        const rr = E.ylPick(SY, slot);
+        assert.ok(rr.ok, '事件选择成功: ' + JSON.stringify(rr));
+      }
+    } finally { Math.random = ran; }
+    assert.ok(SY.ylInfo.state === 2 && SY.ylInfo.day >= 15 && SY.ylInfo.pending === null, '游历满 15 天后自然结束');
+    assert.ok(SY.ylInfo.event.length >= 5 && SY.ylInfo.des.length === SY.ylInfo.event.length, '历史事件与文本数量一致');
+    const sum = E.ylSummary(SY);
+    assert.ok(typeof sum === 'string' && sum.length > 0, '奖励汇总文案非空: ' + sum);
+    const td = SY.actInfo.totalDays;
+    E.ylEnd(SY);
+    assert.ok(SY.ylInfo.state === 0 && SY.ylInfo.event.length === 0 && SY.ylInfo.rwd.length === 0, '结束游历重置状态');
+    assert.ok(!SY.actInfo.actList.includes(924), '结束游历后行动移除');
+    assert.equal(SY.actInfo.totalDays, td, '结束不额外扣天');
+    assert.equal(SY.actInfo.curAction, null, 'curAction 清空');
+  }
+  SY.ylInfo.state = 1; SY.ylInfo.day = 7; E.rollActions(SY);
+  assert.equal(SY.ylInfo.state, 0, '新月份 rollActions 重置游历状态');
+  console.log('游历 OK：同伴邀请/事件奖励/意外结束/满 15 天结束/汇总正常');
+}
+
 console.log('\n全部引擎自检通过 ✔');

@@ -128,6 +128,10 @@ D.xddhJl = rows('xddh_jl').map((r) => ({ id: r.id, shenfen: r.shenfen, award1: r
 D.pmh = rows('pmh').map((r) => ({ id: r.id, num: r.num, award: ints(r.award), need: ints(r.need), rate: r.rate }));
 D.lucky = groupBy(rows('lucky'), (r) => r.type);
 for (const k in D.lucky) D.lucky[k] = D.lucky[k].map((r) => ({ lucky1: r.lucky1, lucky2: r.lucky2, rate: r.rate }));
+// 游历（xxrs_youl 按 type 分组；xxrs_youl_rate 10 行：1~8 为 form=1 选项图标/区间，9=交情、10=意外）
+D.youl = groupBy(rows('youl'), (r) => r.type);
+for (const k in D.youl) D.youl[k] = D.youl[k].map((r) => ({ id: r.id, type: r.type, form: r.form, is_sex: r.is_sex, state1: r.state1, state2: r.state2, day: r.day, content: r.content, shou_id: r.shou_id, is_end: r.is_end, award: r.award, jiaow_content: r.jiaow_content }));
+D.youlRate = rows('youl_rate').map((r) => ({ id: r.id, type: r.type, form: r.form, min_day: r.min_day, rate1: r.rate1, rate2: r.rate2, pic: r.pic }));
 
 const js = '// 自动生成: node tools/build_data.mjs (数据来源 tools/source/tables.json)\nwindow.GAME_DATA = ' + JSON.stringify(D) + ';\n';
 writeFileSync(join(here, '../data.js'), js);

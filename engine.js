@@ -54,6 +54,7 @@
       tfData: null, pendingJw: null,
       xb: { state: 0, role: [], curRole: 0 }, xbjl: { list: [] }, lt: { role: [], idx: 0, first: false }, xd: null,
       bfInfo: { role: 0, state: 0, count: 0 }, pmhInfo: { rwd: [], state: 0, count: 0, isJp: false },
+      ylInfo: { role: [], roleCount: 0, refuse: [], rwd: [], state: 0, event: [], days: 0, day: 0, des: [], sexType: 0, pending: null },
       gf: { list: [], first: false, power: 0 },
       ls: { list: [], power: 0, point: 0, add: 0 },
       lq: { list: [], power: 0 },
@@ -172,9 +173,11 @@
   }
 
   function luckyRate(S, type) {
+    // D.lucky 在拍卖会一轮改为对象行 {lucky1,lucky2,rate}；兼容旧数组行，避免概率变 NaN
     var rows = D.lucky[type] || [];
     for (var i = 0; i < rows.length; i++) {
-      if (S.base.lucky >= rows[i][0] && S.base.lucky <= rows[i][1]) return rows[i][2] / 100;
+      var r = rows[i], a = r.lucky1 != null ? r.lucky1 : r[0], b = r.lucky2 != null ? r.lucky2 : r[1], rt = r.rate != null ? r.rate : r[2];
+      if (S.base.lucky >= a && S.base.lucky <= b) return rt / 100;
     }
     return 0;
   }
@@ -186,6 +189,7 @@
     S.xd = xdBlank(); // 原版：新月份重置仙道大会进度（initXdInfo）
     S.bfInfo = { role: 0, state: 0, count: 0 }; // 原版：新月份重置拜访状态（dealActInfo）
     S.pmhInfo = { rwd: [], state: 0, count: 0, isJp: false }; // 原版：新月份重置拍卖会（initPmhInfo）
+    S.ylInfo = ylBlank(); // 原版：新月份重置游历（initYlInfo）
     var picked = [], locked = null;
     for (var l = 0; l <= b.zmlv; l++) {
       var rows = D.actions.filter(function (a) { return a.zm_level === l; });
@@ -781,7 +785,7 @@
 
   /* ---------------- 行动入口 ---------------- */
   var UNSUPPORTED = {
-    9: '游历', 10: '宗门试炼', 11: '秘境', 13: '藏宝阁', 14: '宗门产业',
+    10: '宗门试炼', 11: '秘境', 13: '藏宝阁', 14: '宗门产业',
     16: '深渊魔窟', 17: '宗门禁地'
   };
 
@@ -1678,6 +1682,219 @@
     return { ok: true, ended: true, dialogText: pmhEndAct(S) };
   }
 
+  /* ---------------- 游历（WYouli1 同伴 / WYouli 事件 / WYouli4 汇总；xxrs_youl + xxrs_youl_rate） ---------------- */
+  var YL_REFUSE = ['对方找了个理由，拒绝了你的邀请', '对方以身体不适为由，拒绝了你的邀请', '对方以另有要事处理，拒绝了你的邀请', '对方认为最近天气糟糕，拒绝了你的邀请', '对方犹豫再三后，拒绝了你的邀请'];
+  function ylBlank() {
+    return { role: [], roleCount: 0, refuse: [], rwd: [], state: 0, event: [], days: 0, day: 0, des: [], sexType: 0, pending: null };
+  }
+  function ylEnsure(S) {
+    if (!S.ylInfo || typeof S.ylInfo.state !== 'number') S.ylInfo = ylBlank();
+    var y = S.ylInfo, arr = ['role', 'refuse', 'rwd', 'event', 'des'];
+    arr.forEach(function (k) { if (!Array.isArray(y[k])) y[k] = []; });
+    if (!('pending' in y)) y.pending = null;
+    if (typeof y.roleCount !== 'number') y.roleCount = 0;
+    if (typeof y.day !== 'number') y.day = 0;
+    if (typeof y.days !== 'number') y.days = 0;
+    if (typeof y.sexType !== 'number') y.sexType = 0;
+    return y;
+  }
+  function ylRateRow(id) { for (var i = 0; i < D.youlRate.length; i++) if (D.youlRate[i].id === id) return D.youlRate[i]; return null; }
+  // 原版 gtable.xxrs_youl_rate.getById(form, 1)：按 form 分组取该组第 1 行（form=3→id10 意外，form=2→id9 交情）
+  function ylRateByForm(form) { for (var i = 0; i < D.youlRate.length; i++) if (D.youlRate[i].form === form) return D.youlRate[i]; return null; }
+  function ylAction() { return D.actions.filter(function (x) { return x.form === 9; })[0] || null; }
+  function ylBegin(S, actionId) { // WYouli1.init：打开出发前选同伴窗口（不扣天）
+    var a = D.actions.filter(function (x) { return x.id === actionId; })[0];
+    if (!a || a.form !== 9) return { ok: false, msg: '未知行动' };
+    if (S.actInfo.actList.indexOf(actionId) < 0) return { ok: false, msg: '本月行动列表中已无此项' };
+    var yl = ylEnsure(S);
+    S.actInfo.curAction = a;
+    if (yl.state === 0) yl.days = a.days || 15;
+    return { ok: true, state: yl.state, days: yl.days };
+  }
+  function ylCancel(S) { if (S.actInfo.curAction && S.actInfo.curAction.form === 9) S.actInfo.curAction = null; return { ok: true }; }
+  function ylInviteList(S) { // 原版 WYouli1.getRoleList：本宗/外宗中交情 > 0 的已登场修士
+    var same = [], other = [];
+    S.role.list.forEach(function (id) {
+      var r = S.role.obj[id]; if (!r || r.die) return;
+      if ((r.jq || 0) <= 0) return;
+      (r.zmid === S.zm.zmid ? same : other).push(id);
+    });
+    return { same: same, other: other };
+  }
+  function ylInvite(S, slotIdx, roleId) { // WYouli2→WYouli1.setInvite：checkInvite 概率 + 性别类型记录
+    var yl = ylEnsure(S), role = S.role.obj[roleId];
+    if (!role || role.die) return { ok: false, msg: '对方无法同行' };
+    if ((role.jq || 0) <= 0) return { ok: false, msg: '交情不足' };
+    if (!(slotIdx >= 0 && slotIdx <= 2)) return { ok: false, msg: '同伴位置无效' };
+    if (yl.role[slotIdx]) return { ok: false, msg: '该位置已有同伴' };
+    if (yl.role.indexOf(roleId) >= 0 || yl.refuse.indexOf(roleId) >= 0) return { ok: false, msg: '已邀请过该同伴' };
+    if ((yl.roleCount || 0) >= 3) return { ok: false, msg: '同伴已满' };
+    var t = Math.abs((role.state || 1) - (S.base.state || 1));
+    var d = t <= 4 ? 0.2 : t <= 8 ? 0.4 : t <= 12 ? 0.6 : t <= 16 ? 0.8 : 0.99;
+    if (Math.random() < d) {
+      yl.role[slotIdx] = roleId;
+      var same = role.sex === S.base.sex;
+      if (yl.sexType === 0) yl.sexType = same ? 1 : 2;
+      else if (yl.sexType === 1) { if (!same) yl.sexType = 3; }
+      else if (yl.sexType === 2) { if (same) yl.sexType = 3; }
+      yl.roleCount = (yl.roleCount || 0) + 1;
+      return { ok: true, accepted: true, roleId: roleId, role: role, sexType: yl.sexType };
+    }
+    yl.refuse.push(roleId);
+    return { ok: true, accepted: false, roleId: roleId, role: role, text: U.pick(YL_REFUSE) };
+  }
+  function ylMakeEvent(S) { // 原版 getNewEvent：随机 1~3 个 form=1 图标槽 → 洗牌成 3 槽
+    var ev = [null, null, null];
+    var a = U.rnd(1, 3), pool = D.youlRate.filter(function (r) { return r.form === 1; });
+    for (var t = 0; t < a; t++) {
+      var d = U.rnd(1, 10000), row = null;
+      for (var i = 0; i < pool.length; i++) if (pool[i].rate1 <= d && d <= pool[i].rate2) { row = pool[i]; break; }
+      if (row) ev[t] = { id: row.id, state: 0 };
+    }
+    return U.shuffle(ev);
+  }
+  function ylOpen(S) { // WYouli.init：未结束时生成新一批待选事件；已结束时清空待选
+    var yl = ylEnsure(S);
+    yl.pending = yl.state === 2 ? null : ylMakeEvent(S);
+    return yl;
+  }
+  function ylRewardInfo(S, a, shouId) { // 原版 MData.dealRewardInfo2
+    switch (a[0]) {
+      case 1: return a[1] * ((S.base.xiuweiRadio || 0) / 100);
+      case 2: case 3: case 5: case 6: return a[1];
+      case 4: { var sh = D.shou[shouId]; return sh ? [sh.award[2], a[1]] : null; }
+      case 11: { var g = [], i; for (i = 0; i < a[3]; i++) { var gp = D.gongPool[a[1] + '_' + a[2]] || []; if (gp.length) g.push(U.pick(gp)); } return g; }
+      case 12: { var lp = D.lingcPool[a[1] + '_' + a[2]] || []; return lp.length ? [U.pick(lp), a[3]] : null; }
+      case 13: { var zp = D.zhucPool[a[1] + '_' + a[2]] || []; return zp.length ? [U.pick(zp), a[3]] : null; }
+      case 14: { var q = [], j; for (j = 0; j < a[3]; j++) { var qp2 = D.lingqPool[a[1] + '_' + a[2]] || []; if (qp2.length) q.push(U.pick(qp2)); } return q; }
+    }
+    return null;
+  }
+  function ylAddRwd(yl, idx) { if (!yl.rwd) yl.rwd = []; if (!yl.rwd[idx]) yl.rwd[idx] = []; return yl.rwd[idx]; }
+  function ylGrant(S, type, val, n, yl) { // 原版 WYouli.getRwd + getTableAward
+    if (val == null) return;
+    switch (type) {
+      case 1: S.base.xiuwei += val; ylAddRwd(yl, 0).push(val); break;
+      case 2: S.base.lingshi += val; ylAddRwd(yl, 1).push(val); break;
+      case 3: S.base.xianyu += val; ylAddRwd(yl, 2).push(val); break;
+      case 4: addCl(S, 'lh', val[0], val[1]); ylAddRwd(yl, 5).push([val[0], val[1]]); break;
+      case 5: S.base.power += val; ylAddRwd(yl, 3).push(val); break;
+      case 6: if (n != null && S.role.obj[n]) setRoleProp(S, n, 'jq', (S.role.obj[n].jq || 0) + val); break;
+      case 11: val.forEach(function (id) { addGong(S, id); ylAddRwd(yl, 7).push(id); }); break;
+      case 12: addCl(S, 'lc', val[0], val[1]); ylAddRwd(yl, 4).push([val[0], val[1]]); break;
+      case 13: addCl(S, 'zc', val[0], val[1]); ylAddRwd(yl, 6).push([val[0], val[1]]); break;
+      case 14: val.forEach(function (id) { addLq(S, id); ylAddRwd(yl, 8).push(id); }); break;
+    }
+  }
+  function ylItemInfo(type, id) {
+    switch (type) {
+      case 4: return D.shouhe[id]; case 11: return D.gong[id]; case 12: return D.lingc[id]; case 13: return D.zhuc[id]; case 14: return D.lingq[id];
+    }
+    return null;
+  }
+  function ylEventText(S, r, val, n) { // 原版 WYouli.getEventText（替换 k%/t%/m%/b%/d%/p%）
+    var d = String(r.content), type = r.type;
+    if (d.indexOf('k%') >= 0) d = d.replace('k%', typeof val === 'number' ? String(val) : (val && val[1] != null ? String(val[1]) : ''));
+    if (d.indexOf('t%') >= 0) {
+      var sh = D.shou[r.shou_id]; if (sh) d = d.replace('t%', itemStrCls(sh.name, sh.grade));
+    }
+    if (d.indexOf('m%') >= 0 && n != null) {
+      var cr = S.role.obj[n]; if (cr) d = d.replace(/m%/g, '<u>' + itemStrCls(cr.mz, 1) + '</u>');
+    }
+    if (d.indexOf('b%') >= 0) {
+      var it = ylItemInfo(type, val && val[0] != null ? val[0] : val);
+      if (it) {
+        var nm = itemStrCls(it.name, it.grade);
+        if (it.kind && it.pin) nm = '[' + KIND_TXT[it.kind - 1] + '级' + PIN_TXT[it.pin - 1] + ']' + nm;
+        d = d.replace('b%', nm);
+      }
+    }
+    if (d.indexOf('d%') >= 0 && Array.isArray(val)) d = d.replace('d%', String(val[1]));
+    if (d.indexOf('p%') >= 0) d = d.replace('p%', itemStrCls('游历结束', 6));
+    return d;
+  }
+  function ylPick(S, e) { // 原版 WYouli.dealEvent：点选待选槽 → 判定事件 → 发奖/文本/耗时/受伤/下一批
+    var yl = ylEnsure(S);
+    if (yl.state === 2) return { ok: false, msg: '本次游历已结束' };
+    if (!yl.pending) yl.pending = ylMakeEvent(S);
+    var pending = yl.pending, slot = pending[e];
+    if (!slot) return { ok: false };
+    // 先按原版判定是否把本槽替换：form=3 组第 1 行 id10（意外/受伤，需 day>=min_day；10%）→ 否则 form=2 组第 1 行 id9（同伴交情，需有同伴；10%）
+    var a = 3, t, d3 = ylRateByForm(3);
+    if (d3 && yl.day >= d3.min_day) { t = U.rnd(1, 10000); if (d3.rate1 <= t && t <= d3.rate2) slot.id = d3.id; else a--; } else a--;
+    if (a === 2) {
+      if ((yl.roleCount || 0) > 0) { var d2 = ylRateByForm(2); t = U.rnd(1, 10000); if (d2 && d2.rate1 <= t && t <= d2.rate2) slot.id = d2.id; else a--; } else a--;
+    }
+    var rr = ylRateRow(slot.id); if (!rr) return { ok: false };
+    var type = rr.type, pool = D.youl[type] || [];
+    var o = type === 6 ? yl.sexType : 3;
+    var st = S.base.state || 1;
+    var cands = pool.filter(function (r) {
+      return r.state1 <= st && st <= r.state2 && (yl.days - yl.day) >= r.day && ((yl.roleCount || 0) + 1) === r.form && (o === 3 || r.is_sex === o);
+    });
+    if (!cands.length) return { ok: false, msg: '没有合适的事件' }; // 原版：无候选时本次点击无效、不消耗
+    var r = U.pick(cands);
+    for (var k = 0; k < pending.length; k++) if (pending[k]) pending[k].state = k === e ? 1 : 2;
+    yl.event.push(pending);
+    // 原版 dealRwd：is_end==0 才发奖；form>1 时选同伴
+    var a2 = String(r.award).split('|').map(Number), val = null, n = null;
+    if (r.is_end === 0) {
+      val = ylRewardInfo(S, a2, r.shou_id);
+      if (r.form > 1) {
+        var rs = (yl.role || []).filter(function (x) { return x != null && S.role.obj[x]; });
+        if (r.is_sex === 1) rs = rs.filter(function (id) { return S.role.obj[id].sex === S.base.sex; });
+        else if (r.is_sex === 2) rs = rs.filter(function (id) { return S.role.obj[id].sex !== S.base.sex; });
+        if (rs.length) n = rs[U.rnd(0, rs.length - 1)];
+      }
+      ylGrant(S, type, val, n, yl);
+      if (type === 6 && n != null) setRoleProp(S, n, 'jw', String(r.jiaow_content)); // 原版 setRoleProp(n,'jw',s[2])
+    }
+    var text = ylEventText(S, r, val, n);
+    yl.des.push(text);
+    S.actInfo.totalDays -= (r.day || 0);
+    yl.day += (r.day || 0);
+    if (yl.day >= yl.days || r.is_end > 0) yl.state = 2;
+    if (r.is_end > 1) bfHurtSelf(S, r.is_end - 1);
+    yl.pending = yl.state === 2 ? null : ylMakeEvent(S);
+    return { ok: true, text: text, round: pending, isEnd: r.is_end, state: yl.state, day: yl.day, days: yl.days, row: r, type: type, picked: e };
+  }
+  function ylSummary(S) { // 原版 WYouli4.setRwdText
+    var yl = ylEnsure(S), w = yl.rwd || [], p = '', i, j;
+    function sum(arr) { var t2 = 0; for (var k = 0; k < arr.length; k++) t2 += (Number(arr[k]) || 0); return t2; }
+    var labels = ['修为', '灵石', '仙玉', '宗门贡献'];
+    for (i = 0; i < 4; i++) { if (w[i] && w[i].length) { var v = sum(w[i]); if (v > 0) p += v + labels[i] + ' '; } }
+    var KEY = { 4: 12, 5: 4, 6: 13, 7: 11, 8: 14 };
+    for (var idx = 4; idx <= 8; idx++) {
+      var d = w[idx]; if (!d || !d.length) continue;
+      var items = [];
+      if (idx <= 6) {
+        for (j = 0; j < d.length; j++) {
+          var a = d[j]; if (!a) continue;
+          var f = null; for (i = 0; i < items.length; i++) if (items[i].id === a[0]) { f = items[i]; break; }
+          if (f) f.num += a[1]; else items.push({ key: KEY[idx], id: a[0], num: a[1] });
+        }
+      } else {
+        for (j = 0; j < d.length; j++) if (d[j]) items.push({ key: KEY[idx], id: d[j], num: 0 });
+      }
+      var s = '';
+      for (i = 0; i < items.length; i++) {
+        var it = items[i];
+        var tb = it.key === 12 ? D.lingc : it.key === 4 ? D.shouhe : it.key === 13 ? D.zhuc : it.key === 11 ? D.gong : D.lingq;
+        var row = tb[it.id]; if (!row) continue;
+        s += itemStrCls(row.name, row.grade) + (it.num ? '*' + it.num : '') + ' ';
+      }
+      if (s) p += s;
+    }
+    return p;
+  }
+  function ylEnd(S) { // 原版 WYouli.endYl：清空游历状态 + endAct(0)（0 天、only_m 移除 924、可能触发行动事件）
+    S.ylInfo = ylBlank();
+    var a = ylAction();
+    if (a && S.actInfo.actList.indexOf(a.id) >= 0) S.actInfo.curAction = a;
+    endAct(S, 0);
+    return { ok: true };
+  }
+
   /* ---------------- 玩家公开快照（在线排行榜/擂台/拜访等公共数据的最小集合；格式见 docs/snapshot-format.md） ---------------- */
   function publicSnapshot(S, extra) {
     extra = extra || {};
@@ -1727,6 +1944,7 @@
     xdStart: xdStart, xdNext: xdNext, xdFight: xdFight, xdGrant: xdGrant, xdAwardInfo: xdAwardInfo, xdClose: xdClose, xdEnsure: xdEnsure, xdGetXtRole: xdGetXtRole, xdRow: xdRow, xdIsOver: xdIsOver,
     bfStart: bfStart, bfConfirm: bfConfirm, bfCancel: bfCancel, bfClose: bfClose, bfSetRole: bfSetRole, bfRefresh: bfRefresh, bfList: bfList, bfBtns: bfBtns, bfInfoOf: bfInfoOf, bfTxiChance: bfTxiChance, bfJsChance: bfJsChance, bfDo: bfDo, 
     pmhEnter: pmhEnter, pmhStage: pmhStage, pmhConfirm: pmhConfirm, pmhNext: pmhNext, pmhExit: pmhExit, pmhLuckyRate: pmhLuckyRate, pmhMax: pmhMax,BF_COST: BF_COST,
+    ylBegin: ylBegin, ylCancel: ylCancel, ylInviteList: ylInviteList, ylInvite: ylInvite, ylOpen: ylOpen, ylMakeEvent: ylMakeEvent, ylPick: ylPick, ylSummary: ylSummary, ylEnd: ylEnd, ylRateRow: ylRateRow, ylEnsure: ylEnsure,
     applyTufaChoice: applyTufaChoice, eventContent: eventContent, publicSnapshot: publicSnapshot,
     addGong: addGong, addLs: addLs, addLq: addLq, addCl: addCl, addDy: addDy,
     UNSUPPORTED: UNSUPPORTED

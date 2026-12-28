@@ -355,6 +355,28 @@ try {
   await click('btn_confirm'); await sleep(280); await audit('72-paimai-result2'); await shot('72-paimai-result2');
   await click('btn_exit'); await sleep(300); await audit('73-paimai-after'); await shot('73-paimai-after');
 
+  // ===== 游历：出发前选同伴（WYouli1）→ 邀请选人（WYouli2）→ 游历事件（WYouli）→ 奖励汇总（WYouli4）=====
+  await openAudit('Youli1'); await audit('74-youli1'); await shot('74-youli1');
+  const yAdd = await ev(`(function(){ var h=window.__og.layers().slice(-1)[0]; var els=h.root.querySelectorAll('[data-path$="spr_add"]'); for (var i=0;i<els.length;i++){ var e=els[i]; if (e.offsetParent!==null && getComputedStyle(e).display!=='none'){ e.click(); return 'ok'; } } return 'none'; })()`);
+  if (yAdd !== 'ok') console.log('WARN: 游历无可用邀请槽:', yAdd);
+  await sleep(280); await audit('75-youli-invite'); await shot('75-youli-invite');
+  const yInv = await ev(`(function(){ var hs=window.__og.layers(); var h=hs[hs.length-1]; if(h.name!=='WYouli2') return 'nolayer:'+h.name; var els=h.root.querySelectorAll('[data-path$="/btn_0"]'); for (var i=0;i<els.length;i++){ var e=els[i]; if (e.offsetParent!==null && getComputedStyle(e).display!=='none' && e.style.display!=='none'){ e.click(); return 'ok'; } } return 'none'; })()`);
+  if (yInv !== 'ok') console.log('WARN: 游历邀请无按钮:', yInv);
+  await sleep(300);
+  let yTop = await ev(`(function(){var L=window.__og.layers(); return L.length ? L[L.length-1].name : '';})()`);
+  if (yTop === 'WYouli3') { await audit('75b-youli-refuse'); await shot('75b-youli-refuse'); await click('btn_over'); await sleep(180); yTop = await ev(`(function(){var L=window.__og.layers(); return L.length ? L[L.length-1].name : '';})()`); }
+  if (yTop === 'WYouli2') { await click('btn_exit'); await sleep(180); }
+  await audit('75c-youli1-after'); await shot('75c-youli1-after');
+  await click('btn_confirm'); await sleep(300); await audit('76-youli'); await shot('76-youli');
+  for (let step = 0; step < 24; step++) {
+    const st = await ev(`(function(){ var S=window.__og.state(); if(!S.ylInfo || S.ylInfo.state===2) return 'done'; var h=window.__og.layers().slice(-1)[0]; if(h.name!=='WYouli') return 'nolayer:'+h.name; var rows=h.root.querySelectorAll('[data-path$="/lay_total/0"], [data-path$="/lay_total/1"], [data-path$="/lay_total/2"]'); for (var j=0;j<rows.length;j++){ var e=rows[j]; if(e.offsetParent!==null && e.style.pointerEvents==='auto' && e.style.display!=='none'){ e.click(); return 'clicked'; } } return 'no-button'; })()`);
+    if (st !== 'clicked') break;
+    await sleep(240);
+  }
+  await audit('76b-youli-progress'); await shot('76b-youli-progress');
+  await click('btn_confirm'); await sleep(300); await audit('77-youli4'); await shot('77-youli4');
+  await click('btn_over'); await sleep(300); await audit('78-youli-after'); await shot('78-youli-after');
+
   // 输出报告
   let total = 0;
   for (const tag in report) {
