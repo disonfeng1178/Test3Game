@@ -375,4 +375,34 @@ console.log(`24个月模拟: 境界=${D.states[S5.base.state - 1].name} 战力=$
   console.log('玄榜 OK：名单', SX.xb.role.length, '人；获胜名次', SX.base.xbpm, '；奖励可领数', jl.filter((r) => r.can).length);
 }
 
+// ===== 擂台战：挑战者生成 / 应战结算 / 入册 / 彩头 / 无视 / 0 天行动 =====
+{
+  const SL = E.newState(); E.confirmCandidate(SL, E.rollCandidates(SL)[0], { linggen: 1101, modOn: false });
+  SL.actInfo.totalDays = 30; SL.actInfo.actList = [927]; SL.actInfo.curAction = null;
+  E.ltGetRole(SL);
+  assert.ok(SL.lt.role.length >= 1, '擂台首次有新建挑战者');
+  const e0 = SL.lt.role[0], tbl = E.leitRow(e0.table);
+  assert.ok(tbl && typeof tbl.stake === 'number');
+  assert.equal(SL.role.obj[e0.role.id], undefined, '临时挑战者应战前不入册');
+  e0.role.power = 1;
+  const lr = withRandom(0.5, () => E.ltFight(SL, 0));
+  assert.ok(lr.ok && lr.win === true && e0.state === 1, '应战获胜');
+  assert.equal(SL.lt.first, true, '首次擂台后 first=true');
+  assert.equal(SL.actInfo.totalDays, 29, '每场擂台耗时 1 天');
+  assert.ok(SL.role.obj[e0.role.id], '结算后临时挑战者入册');
+  if (tbl.stake > 0) assert.equal(lr.stakeWin, tbl.stake * e0.role.state, '彩头 = stake × 对手境界');
+  assert.ok((e0.role.jw || []).length >= 1, '应战写入交往历史');
+  assert.equal(E.ltFight(SL, 0).ok, false, '已处理的挑战者不能再应战');
+  E.ltGetRole(SL);
+  assert.ok(SL.lt.role.length <= 2, '每月最多 2 名擂台挑战者');
+  if (SL.lt.role.length) { const ir = E.ltIgnore(SL, 0); assert.ok(ir.ok && SL.lt.role[0].state === 3, '无视 → state=3'); }
+  const zt = E.beginZeroAct(SL, 927);
+  assert.ok(zt.ok && SL.actInfo.totalDays === 29 && !SL.actInfo.actList.includes(927), '擂台行动结束：不额外扣天、仅移除行动');
+  // 行动池：解锁月后若抽中 form 12 且挑战者非空则入池（多次模拟必然出现）
+  let poolHas12 = false; const SP = E.newState(); E.confirmCandidate(SP, E.rollCandidates(SP)[0], { linggen: 1101, modOn: false });
+  for (let m = 0; m < 120; m++) { SP.base.gameTime++; E.rollActions(SP); if (SP.actInfo.actList.includes(927)) { poolHas12 = true; break; } }
+  assert.ok(poolHas12, '行动池在解锁后可出现擂台战(927)');
+  console.log('擂台 OK：应战天数', SL.actInfo.totalDays, '；彩头', lr.stakeWin);
+}
+
 console.log('\n全部引擎自检通过 ✔');

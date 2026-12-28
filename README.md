@@ -67,7 +67,12 @@ python3 -m http.server 8123
 - 引擎：`xbEnsure / xbBuildRoles`（按原版 `getXbRole`：只用本宗职位 1~5 的已登场弟子、按职位 power 区间归组、按 `getRankList` 人数区间随机发名次）、`xbFight`（战力比 → 胜率 `<0.5` 必败 / `0.5~0.9` 20% / `0.9~1` 50% / `≥1` 110%；胜则与对手交换名次，每人只能挑战一次；`zhiwei≥6` 不可挑战）、`xbjlList / claimXbjl`（12 档排名奖励：进入前 500/400/300/200/100/50/10/5/4/3/2/1 名 → 对应品阶灵器/灵兽/功法，领取后置灰）、`beginZeroAct`（0 天行动：扣 0 天、only_m 移除，可能触发行动事件）。
 - 界面：玄榜行动卡（form 15）→ `WXuanbang1`（自己排名、排行奖励入口、每页 10 人卡片：头像/排名/名字/境界/战力/灵根/交情/关系、挑战/落败/不可挑战状态、分页）；`挑战` → `WXuanbang`（玄榜画卷 + 对战双方角色卡「战力/境界」+ `xxrs_leit_des[3胜/4负]` 四行战况步进）→ `WXuanbang2`（你获胜了，玄榜排名上升至 N 名 / 你遗憾落败）→ 回到榜单；`WXbjl` 排名奖励窗口（12 行：名次/奖励/领取按钮+红点）。
 - 自检：`test_engine.mjs` 新增玄榜名单/必胜必败/换名次/重复挑战拒绝/领奖与重复领取拒绝/0 天行动断言；`og_audit.mjs` 扩到 75 个画面状态（玄榜榜单、排名奖励、对决第 1 行、对决完成、结果、战后榜单），0 违规 0 JS 异常；修复 `orig-render.js` 布局器对克隆节点缺 `_nd` 的问题（`WXbjl` 行列表 / 卡片用布局器排布）。
-- 仍未复刻（按建议顺序继续）：擂台战（`WLeitai*`、`xxrs_leit`）→ 仙道大会（`WXddh*`）→ 拜访（`WBaifang*`）→ 拍卖会（`WPaimaihang*`）→ 游历（`WYouli*`）→ 秘境（`WMijing*`）→ 宗门试炼（`WZongmensl*`）→ 藏宝阁（`WCangbaoge*`）→ 宗门产业（`WZongmenchanye*`）→ 深渊魔窟（`WSymk*`）→ 宗门禁地（`WZmjd*`）。
+**第六轮已补：擂台战（`WLeitai1` 挑战者列表 / `WLeitai` 对决 / `WLeitai2` 结果）**
+
+- 引擎：`ltGetRole`（每月抽中 form 12 时触发，对齐 `WLeitai1.getLtRole`：首次从 27/28 号新角色行生成 1 名临时挑战者 `new=true`；之后先从本宗已登场弟子按 `jq1..jq2` + `zhiwei+shenfen_lv1..2` + `zmpos<=5` 匹配 `xxrs_leit`（is_appear=1）最多 2 人，不足 2 再补 1 名新建挑战者）；`ltFight`（胜率同玄榜；1=胜/2=负；结算时把临时角色入册并加入宗门名册、按 `award{1|2}` 改交情、`jiaow_content{1|2}` 写入交往历史、胜利且 `stake>0` 得 `stake × 对手境界` 灵石彩头、`state` 记录结果、`first=true`、本月行动天数 −1）；`ltIgnore`（state=3）；`ltEnsure / ltSave`。
+- 行动入口：form 12（927 擂台战）在 `rollActions` 抽中时刷新挑战者并（无人则不放回池）；主界面点击擂台行动卡 → `WLeitai1`（最多 2 张挑战者卡：头像/名字/战力/气运/灵根/宗门职位/交情/关系/台词/对方添彩/无视/应战；无剩余天数时按钮置灰不可点）→ 应战 → `WLeitai` 对决（双方角色卡 + 战况 4 行步进）→ `WLeitai2` 结果（胜/负 + 与某某交情 ±N + 彩头灵石）→ 确定回列表；关闭列表时 `beginZeroAct(927)`（0 天、only_m 移除）。
+- 自检：`test_engine.mjs` 新增擂台挑战者生成/应战/入册/彩头/不可重复应战/无视/行动池出现 927 等断言；`og_audit.mjs` 扩到 81 个画面状态（挑战者列表、对决、对决完成、结果、战后列表），0 违规 0 JS 异常。
+- 仍未复刻（按建议顺序继续）：仙道大会（`WXddh*`、`xxrs_xddh`）→ 拜访（`WBaifang*`）→ 拍卖会（`WPaimaihang*`）→ 游历（`WYouli*`）→ 秘境（`WMijing*`）→ 宗门试炼（`WZongmensl*`）→ 藏宝阁（`WCangbaoge*`）→ 宗门产业（`WZongmenchanye*`）→ 深渊魔窟（`WSymk*`）→ 宗门禁地（`WZmjd*`）。
 
 **多人/社交玩法的实现方案**：见 [`docs/multiplayer-plan.md`](docs/multiplayer-plan.md)（拍卖会/擂台战/玄榜/仙道大会/拜访 的需求拆解、服务端/快照设计、TapTap 小游戏 H5 / TapTap 制造 / TapSDK 三条落地路线与对比）。
 
@@ -96,7 +101,7 @@ tools/
   build_data.mjs      由 tools/source/tables.json 生成 data.js
   test_engine.mjs     规则引擎自检（通过）
   og_flow.mjs         无头 Chrome 交互自检 + 截图（创建→大厅→练功房→藏经阁→信息→破境→功法）
-  og_audit.mjs        文案/布局越界审计 + 逐屏截图（75 个状态，当前 0 违规）
+  og_audit.mjs        文案/布局越界审计 + 逐屏截图（81 个状态，当前 0 违规）
   shot.mjs            页面截图小工具
   source/             原版 xxrs_* 表、_CCSettings（ccsettings.json）、抽取脚本
 ```
@@ -107,7 +112,7 @@ tools/
 node tools/build_data.mjs       # 重建 data.js
 node tools/test_engine.mjs      # 规则引擎自检 + 24 个月模拟（通过）
 node tools/og_flow.mjs <截图目录>   # 真实浏览器点击整个流程（通过，无 JS 报错）
-node tools/og_audit.mjs <截图目录>  # 文案/布局自检：75 个画面状态，逐行检查文字是否越出节点盒/舞台（当前 0 违规）+ 每屏截图
+node tools/og_audit.mjs <截图目录>  # 文案/布局自检：81 个画面状态，逐行检查文字是否越出节点盒/舞台（当前 0 违规）+ 每屏截图
 node tools/prefab_export.mjs ...   # 重新生成 ui-prefabs.js（需要 APK 解包目录）
 ```
 

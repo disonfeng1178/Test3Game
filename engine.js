@@ -52,7 +52,7 @@
       zm: { zmmz: '', zmid: 1, zmlv: 1, zmRole: [], role: {}, list: [1], obj: {} },
       role: { list: [], obj: {} },
       tfData: null, pendingJw: null,
-      xb: { state: 0, role: [], curRole: 0 }, xbjl: { list: [] }, lt: null,
+      xb: { state: 0, role: [], curRole: 0 }, xbjl: { list: [] }, lt: { role: [], idx: 0, first: false },
       gf: { list: [], first: false, power: 0 },
       ls: { list: [], power: 0, point: 0, add: 0 },
       lq: { list: [], power: 0 },
@@ -190,13 +190,17 @@
         var a = rows[i];
         if (a.open_m1 < b.gameTime && (a.open_m2 === 999999 || a.open_m2 > b.gameTime)) {
           if (a.cd_m > 1 && (b.gameTime - 1 - a.open_m1) % a.cd_m !== 0) continue;
-          if (a.form === 12) continue; // 擂台战需要 NPC 角色，复刻未包含
           (byForm[a.form] = byForm[a.form] || []).push(a);
         } else if (a.open_m2 > b.gameTime) {
           if (!locked || a.open_m1 < locked.open_m1) locked = a;
         }
       }
-      for (f in byForm) picked.push(U.pick(byForm[f]));
+      for (f in byForm) {
+        var pa = U.pick(byForm[f]);
+        // 原版：抽中 form 12（擂台战）时触发 getLtRole 生成本月挑战者，没人应战则不放入行动池
+        if (pa.form === 12) { ltGetRole(S); if (!S.lt || !S.lt.role.length) continue; }
+        picked.push(pa);
+      }
     }
     picked.sort(function (x, y) { return x.order - y.order; });
     ai.actList = picked.map(function (a) { return a.id; });
@@ -1145,6 +1149,86 @@
     S.actInfo.curAction = a; endAct(S, a.days || 0); return { ok: true };
   }
 
+  /* ---------------- 擂台战（WLeitai1 列表 / WLeitai 对决 / WLeitai2 结果；xxrs_leit + xxrs_leit_des） ---------------- */
+  function leitRow(id) { for (var i = 0; i < D.leit.length; i++) if (D.leit[i].id === id) return D.leit[i]; return null; }
+  function ltNewRole(S, table) { // 临时挑战者（原版 initNewRole(..., save=false)：结算应战时才入册）
+    var zm = S.zm.obj[S.zm.zmid] || S.zm.obj[1];
+    var n = (S.base.zhiwei || 1) + U.rnd(table.shenfen_lv1, table.shenfen_lv2);
+    n = Math.max(1, Math.min(9, n));
+    var role = initNewRole(S, zm.zmlv || 1, n, zm.zmid, false);
+    if (!role) return null;
+    role.new = true;
+    return role;
+  }
+  // 原版 WLeitai1.getLtRole（由 MHall.initActInfo 抽中 form 12 时触发，每月刷新）
+  function ltGetRole(S) {
+    var prev = S.lt || { role: [], idx: 0, first: false };
+    var out = [];
+    if (prev.first) {
+      // getLtRole1：本宗已登场弟子（非陨落），岗位偏移 + 交情区间匹配 is_appear=1 的台词行
+      var objs1 = D.leit.filter(function (r) { return r.is_appear == 1; });
+      S.role.list.forEach(function (id) {
+        var n = S.role.obj[id]; if (!n || n.die || n.zmid !== S.zm.zmid) return;
+        var rs = [];
+        objs1.forEach(function (w) {
+          if (w.jq1 <= n.jq && w.jq2 >= n.jq && (S.base.zhiwei || 1) + w.shenfen_lv1 <= n.zmpos && (S.base.zhiwei || 1) + w.shenfen_lv2 >= n.zmpos && n.zmpos <= 5) rs.push({ role: n, table: w.id, state: 0 });
+        });
+        if (rs.length) out.push(U.pick(rs));
+      });
+      var dmax = U.rnd(1, 2);
+      if (out.length > dmax) out = U.shuffle(out).slice(0, dmax);
+      if (out.length < 2) { // getLtRole2：补 1 名新建挑战者（is_appear=0 行）
+        var pool0 = D.leit.filter(function (r) { return r.is_appear == 0; });
+        var t2 = U.pick(pool0);
+        if (t2) { var nr = ltNewRole(S, t2); if (nr) out.push({ role: nr, table: t2.id, state: 0 }); }
+      }
+    } else { // getLtRole3：首次固定从 27/28 号新角色行抽 1 个
+      var t3 = leitRow(U.rnd(27, 28));
+      if (t3) { var nr3 = ltNewRole(S, t3); if (nr3) out.push({ role: nr3, table: t3.id, state: 0 }); }
+    }
+    S.lt = { role: out, idx: 0, first: !!prev.first };
+    return S.lt;
+  }
+  function ltEnsure(S) { if (!S.lt || !S.lt.role || !S.lt.role.length) ltGetRole(S); return S.lt; }
+  function ltIgnore(S, i) {
+    var e = S.lt && S.lt.role[i]; if (!e) return { ok: false, msg: '没有该挑战者' };
+    if (e.state !== 0) return { ok: false, msg: '该挑战已处理' };
+    e.state = 3; return { ok: true };
+  }
+  function saveTempRole(S, role) { // 原版 saveRole：结算时把临时挑战者入册
+    if (S.role.obj[role.id]) return role.id;
+    if (role.new) delete role.new;
+    S.role.list.push(role.id); S.role.obj[role.id] = role;
+    setZmRole(S, role.zmid, role.id, role.zmpos, true);
+    return role.id;
+  }
+  // 应战：dealWin 同玄榜（1=胜 / 2=负）→ 结算（入册、交情、jw、赌注灵石、state、first=true、本月行动天数 -1）
+  function ltFight(S, i) {
+    var lt = S.lt; var entry = lt && lt.role[i];
+    if (!entry) return { ok: false, msg: '没有该挑战者' };
+    if (entry.state !== 0) return { ok: false, msg: '该挑战已处理' };
+    if ((S.actInfo.totalDays || 0) <= 0) return { ok: false, msg: '本月剩余行动天数不足' };
+    var table = leitRow(entry.table); if (!table) return { ok: false, msg: '擂台数据缺失' };
+    var opp = entry.role;
+    var myPower = power(S), ratio = myPower / Math.max(1, opp.power);
+    var t = ratio < 0.5 ? -1 : ratio < 0.9 ? 0.2 : ratio < 1 ? 0.5 : 1.1;
+    var res = Math.random() < t ? 1 : 2;
+    var saved = !!S.role.obj[opp.id];
+    if (!saved) saveTempRole(S, opp);
+    var parts = String(table['award' + res]).split('|'); var dl = Number(parts[1]) || 0;
+    var newJq = Math.max(-999, Math.min(999, (opp.jq || 0) + dl));
+    setRoleProp(S, opp.id, 'jq', newJq);
+    var r = fmtArgs(String(table['jiaow_content' + res]), [dl > 0 ? '+' + dl : String(dl)]);
+    setRoleProp(S, opp.id, 'jw', r);
+    var stakeWin = 0;
+    if (table.stake > 0 && res === 1) { stakeWin = table.stake * (opp.state || 1); S.base.lingshi += stakeWin; }
+    entry.state = res; lt.first = true; lt.idx = i;
+    S.actInfo.totalDays -= 1;
+    var pool = D.leitDes[res] || D.leitDes[1] || [];
+    var row = U.pick(pool);
+    return { ok: true, res: res, win: res === 1, lines: row ? row.des.split('|') : [], roleId: opp.id, opp: opp, table: table, delta: dl, stakeWin: stakeWin, myPower: myPower, saved: saved };
+  }
+
   /* ---------------- 玩家公开快照（在线排行榜/擂台/拜访等公共数据的最小集合；格式见 docs/snapshot-format.md） ---------------- */
   function publicSnapshot(S, extra) {
     extra = extra || {};
@@ -1190,6 +1274,7 @@
     modAdd: modAdd, MOD_CAPS: MOD_CAPS, MOD_INFO: MOD_INFO,
     initNewRole: initNewRole, setRoleProp: setRoleProp, roleJqName: roleJqName, zmPosRow: zmPosRow, ZMPOS_TXT: ZMPOS_TXT,
     xbEnsure: xbEnsure, xbFight: xbFight, xbBuildRoles: xbBuildRoles, xbWinChance: xbWinChance, xbjlList: xbjlList, claimXbjl: claimXbjl, beginZeroAct: beginZeroAct,
+    ltGetRole: ltGetRole, ltEnsure: ltEnsure, ltIgnore: ltIgnore, ltFight: ltFight, leitRow: leitRow,
     applyTufaChoice: applyTufaChoice, eventContent: eventContent, publicSnapshot: publicSnapshot,
     addGong: addGong, addLs: addLs, addLq: addLq, addCl: addCl, addDy: addDy,
     UNSUPPORTED: UNSUPPORTED

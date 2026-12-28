@@ -302,6 +302,15 @@ try {
   await click('btn_over'); await sleep(280); await audit('49-xuanbang1-after'); await shot('49-xuanbang1-after');
   await click('btn_exit'); await sleep(150);
 
+  // ===== 擂台战：挑战者列表 / 对决 / 结果 / 战后列表 =====
+  await openAudit('Leitai1'); await audit('50-leitai1'); await shot('50-leitai1');
+  await click('btn_yz'); await sleep(260); await audit('51-leitai-battle'); await shot('51-leitai-battle');
+  for (let i = 0; i < 4; i++) { await click('btn_next'); await sleep(60); }
+  await audit('51b-leitai-battle-done'); await shot('51b-leitai-battle-done');
+  await click('btn_confirm'); await sleep(240); await audit('52-leitai-result'); await shot('52-leitai-result');
+  await click('btn_over'); await sleep(280); await audit('53-leitai1-after'); await shot('53-leitai1-after');
+  await click('btn_exit'); await sleep(160);
+
   // 输出报告
   let total = 0;
   for (const tag in report) {

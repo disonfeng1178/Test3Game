@@ -138,3 +138,12 @@ node tools/prefab_list.mjs WGongfa                        # 只列带文字/按�
 - 引擎：`xb.role = [{id, rank, state}]`（state 0 未挑战 / 1 胜 / 2 负）；`base.xbpm` 我的名次（0=无）。`xbBuildRoles` 复刻 `WXuanbang1.getXbRole`：遍历本宗 `zm.role` 中职位 1~5 的弟子，按职位 t 的 power 区间（t=5 上限无穷）归组 → 用 `getRankList(t)` 得到名次区间 → 剔除已被我占据的名次 → 随机配对。`xbFight` 复刻 `dealWin` 与 `WXuanbang.getRwd`：`res`=3 胜 / 4 负、`entry.state = res-2`、胜则 `swap(entry.rank, base.xbpm)`。
 - UI 细节：`WXuanbang1` 的行模板 `node_info` 克隆进 `scr/view/content`（manual，每行 252px，content 宽改 656 对齐 view）；行内 photo 用 `lay_info/node_spr/spr_photo`，`label_lg/label_state/label_gx` 为富文本；`btn_yz` 仅当 `state==0 且（无排名或对手 rank < 我）` 时可见；`node_res` 表示落败；`zhiwei>=6` 时全部隐藏挑战并显示"无法进行玄榜挑战"。`WXuanbang` 对决窗口用 `stepDriver(..., 'node_des/label_des/lay_des')` 步进 4 句；`WXuanbang2.btn_over` 关闭结果与对决并重新打开 `WXuanbang1`。`WXbjl` 把 `node_clone` 克隆进 `lay_sv`（竖向 Layout, resize=1），所以渲染器布局器现在兼容克隆节点（读内联宽高代替 `_nd`），并修正了 `layoutEl` 过滤孩子时误要求 `_nd` 的问题。
 - 行动入口：form 15（id 930）在 `onCardClick` 里走 `startXuanbang`：`xbEnsure` → `beginZeroAct`（0 天、only_m 移除、事件判定）→ 打开 `WXuanbang1`。
+
+
+## 10. 第六轮：擂台战（WLeitai1 / WLeitai / WLeitai2）
+
+- `xxrs_leit` 28 行：1~26 为 is_appear=1（老角色台词，带 jq 区间与岗位偏移 shenfen_lv1..2、stake 赌注、award1/award2（6|交情变化）、jiaow_content1/2）；27~28 为 is_appear=0（新角色邀请）。
+- `rollActions`：去掉原先对 form 12 的跳过；在某分组抽中 form 12 时调用 `ltGetRole(S)` 刷新挑战者，若 `lt.role` 为空则该组本月不出擂台战（对齐原版 `if (12==n.form) { dispatch getLtRole; r = ltInfo.role.length>0 }`）。
+- `initNewRole(S, zmlv, pos, zmid, save=false)` 生成临时角色（id 复用 `role.list.length+1`，未入册、`role.new=true`），`ltFight` 结算时 `saveTempRole` 入册并补登 `zm.role[pos]`。
+- 对决窗口 `WLeitai` 与玄榜 `WXuanbang` 同构（共享 `stepDriver(contPath)`、`setPhotoIn`）；结果 `WLeitai2` 文本在引擎外拼装：`(胜/落败) + 与{名字}交情±N + （彩头）对方添彩{stake×境界}灵石归你所有`。
+- `WLeitai1` 两个固定槽位 `node_info1/node_info2`（620×300），非模板克隆；`btn_ws/btn_yz` 在 `state===0` 且 `totalDays>0` 时可见可点，`node_res`（spr_ws/spr_lose/spr_win + label_res 已无视/获胜/落败）在结算后显示。

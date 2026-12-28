@@ -423,6 +423,7 @@
   /* ---------------- 行动入口 ---------------- */
   function onCardClick(a) {
     if (a.form === 15) return startXuanbang(a);
+    if (a.form === 12) return startLeitai(a);
     if (E.UNSUPPORTED[a.form]) return msg('未复刻', '「' + E.UNSUPPORTED[a.form] + '」在原版依赖 NPC / 独立子系统，本次复刻未包含（点击不消耗天数）。');
     if (a.form === 5) return winLiandf1(a);
     if (a.form === 6) return winDuanzaofan1(a);
@@ -1763,6 +1764,111 @@
     return h;
   }
 
+  /* ================= 擂台战：WLeitai1（挑战者列表）/ WLeitai（对决）/ WLeitai2（结果） ================= */
+  function startLeitai(a) {
+    E.ltEnsure(S);
+    if (!S.lt.role.length) return msg('提示', '本月暂无擂台挑战者');
+    save(); var h = winLeitai1(a); refreshHall(); return h;
+  }
+  function fillLeitaiCard(h, k, entry) {
+    var p = 'WLeitai1/node_info' + k + '/lay_info/';
+    var role = entry.role, table = E.leitRow(entry.table);
+    setPhotoIn(h.find(p + 'node_spr/spr_photo'), role);
+    setLabel(h.find(p + 'label_name/label_name'), role.mz);
+    setLabel(h.find(p + 'label_power/label_power'), showVal(role.power));
+    setLabel(h.find(p + 'label_lucky/label_lucky'), role.lucky);
+    setLabel(h.find(p + 'label_jq/label_jq'), role.jq);
+    var st = D.states[role.state - 1] || D.states[0]; setRich(h.find(p + 'label_state/label_state'), itemStr(st.name, st.grade));
+    var bd = D.bodies.filter(function (b) { return b.id === role.linggen; })[0] || D.bodies[0]; setRich(h.find(p + 'label_lg/label_lg'), itemStr(pinText(bd.pin) + bd.name, bd.grade));
+    var zm = S.zm.obj[role.zmid] || { zmmz: '散修', zmlv: 1 }; var posRow = E.zmPosRow(zm.zmlv || 1, role.zmpos) || D.zmPos[0];
+    setLabel(h.find(p + 'label_zm/label_zm'), zm.zmmz);
+    setRich(h.find(p + 'label_zm/label_pos'), itemStr(posRow.shenfen, posRow.grade));
+    var jq = E.roleJqName(role.jq || 0); setRich(h.find(p + 'label_gx/label_gx'), itemStr(jq.name, jq.grade));
+    setRich(h.find(p + 'label_des/label_des'), esc(table.content));
+    var stake = table.stake > 0 ? table.stake * (role.state || 1) : 0;
+    setRich(h.find(p + 'label_ct/label_ct'), stake > 0 ? String(stake) : '无');
+    h.show(p + 'label_ct/spr_ls', stake > 0);
+    var resOn = entry.state > 0;
+    h.find(p + 'node_res').style.display = resOn ? '' : 'none';
+    h.show(p + 'btn_ws', entry.state === 0); h.show(p + 'btn_yz', entry.state === 0);
+    if (resOn) {
+      setLabel(h.find(p + 'node_res/label_res'), entry.state === 1 ? '获胜' : entry.state === 2 ? '落败' : '已无视');
+      h.show(p + 'node_res/spr_win', entry.state === 1);
+      h.show(p + 'node_res/spr_lose', entry.state === 2);
+      h.show(p + 'node_res/spr_ws', entry.state === 3);
+    }
+    var canAct = (S.actInfo.totalDays || 0) > 0 && entry.state === 0;
+    [p + 'btn_ws', p + 'btn_yz'].forEach(function (path) {
+      var b = h.find(path); b.style.opacity = canAct ? 1 : 0.45;
+      b.style.pointerEvents = canAct ? 'auto' : 'none'; b.style.cursor = canAct ? 'pointer' : 'default';
+    });
+  }
+  function winLeitai1(a) {
+    var h = addLayer('WLeitai1');
+    E.ltEnsure(S);
+    function render() {
+      var lt = S.lt || { role: [] };
+      ['1', '2'].forEach(function (k, idx) {
+        var card = h.find('WLeitai1/node_info' + k), entry = lt.role[idx];
+        if (!entry) { card.style.display = 'none'; return; }
+        card.style.display = '';
+        fillLeitaiCard(h, k, entry);
+        var p = 'WLeitai1/node_info' + k + '/lay_info/';
+        var ws = h.find(p + 'btn_ws'), yz = h.find(p + 'btn_yz');
+        if (!ws._bound) {
+          ws._bound = true;
+          ws.addEventListener('click', function () {
+            if ((S.actInfo.totalDays || 0) <= 0) return msg('提示', '本月剩余行动天数不足');
+            var r = E.ltIgnore(S, idx); if (!r.ok) return msg('提示', r.msg);
+            save(); render();
+          });
+        }
+        if (!yz._bound) {
+          yz._bound = true;
+          yz.addEventListener('click', function () {
+            if ((S.actInfo.totalDays || 0) <= 0) return msg('提示', '本月剩余行动天数不足');
+            removeLayer(h); winLeitai(idx, a);
+          });
+        }
+      });
+      relayout(h);
+    }
+    h.on('btn_exit', function () {
+      removeLayer(h);
+      var r = E.beginZeroAct(S, a.id); if (r.ok) save();
+      refreshHall();
+    });
+    render();
+    return h;
+  }
+  function winLeitai(idx, a) {
+    var r = E.ltFight(S, idx); if (!r.ok) return msg('提示', r.msg);
+    save();
+    var h = addLayer('WLeitai');
+    var opp = r.opp;
+    var sides = [{ photo: S.base.photo, mz: S.base.mz, power: r.myPower, state: S.base.state }, { photo: opp.photo, mz: opp.mz, power: opp.power, state: opp.state }];
+    ['1', '2'].forEach(function (slot, i) {
+      var d = sides[i], p = 'WLeitai/node_role/' + slot + '/';
+      setPhotoIn(h.find(p + 'spr_photo'), { photo: d.photo });
+      setLabel(h.find(p + 'label_name/label_name'), d.mz);
+      setLabel(h.find(p + 'label_power/label_power'), showVal(d.power));
+      var st = D.states[d.state - 1] || D.states[0]; setRich(h.find(p + 'label_state/label_state'), itemStr(st.name, st.grade));
+    });
+    h.hide('btn_confirm');
+    var kids = Array.prototype.filter.call(h.find('WLeitai/node_des/label_des/lay_des').children, function (c) { return c.classList && c.classList.contains('og-node'); });
+    kids.forEach(function (k, i) { var el = k.querySelector('[data-name="label_des"]'); if (el && r.lines[i] !== undefined) setLabel(el, r.lines[i]); });
+    stepDriver(h, r.lines.length, function () { h.show('btn_confirm'); h.hide('btn_next'); }, 'node_des/label_des/lay_des');
+    h.on('btn_confirm', function () {
+      var h2 = addLayer('WLeitai2');
+      var txt = (r.res === 1 ? '你获胜了，' : '你落败了，') + '与' + esc(opp.mz) + '交情<color=' + (r.delta >= 0 ? '#36A800' : '#f53838') + '>' + (r.delta > 0 ? '+' : '') + r.delta + '</color>';
+      if (r.stakeWin > 0) txt += '，对方添彩' + r.stakeWin + '灵石归你所有';
+      setRich(h2.find('node_res/label_res'), txt);
+      h2.on('btn_over', function () { removeLayer(h2); removeLayer(h); winLeitai1(a); });
+    });
+    refreshHall();
+    return h;
+  }
+
   /* ---------------- 窗口注册表 ---------------- */
   var WINS = { WXinxi: winXinxi, WGongfa: winGongfa, WLingshou: function () { winBagList('ls'); }, WLingqi: function () { winBagList('lq'); }, WDanyao: winDanyao, WChuwj: winChuwj, WZongmen: winZongmen, WHurt: winHurt, WJiaowang: winJiaowang };
 
@@ -1825,6 +1931,15 @@
           if (!target) return null;
           return winXuanbang(target);
         }
+      }
+      if (kind === 'Leitai1' || kind === 'LeitaiBattle') {
+        var la = D.actions.filter(function (x) { return x.id === 927; })[0];
+        S.actInfo.totalDays = 30; if (S.actInfo.actList.indexOf(927) < 0) S.actInfo.actList.push(927);
+        if (!S.lt) S.lt = { role: [], idx: 0, first: false };
+        S.lt.role = []; E.ltGetRole(S);
+        if (!S.lt.role.length) { S.lt.first = false; E.ltGetRole(S); }
+        if (kind === 'Leitai1') return winLeitai1(la);
+        return winLeitai(0, la);
       }
       if (kind === 'Tufa') {
         if (!S.role.list.length) E.initNewRole(S, 1, 1, S.zm.zmid);
