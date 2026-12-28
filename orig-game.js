@@ -424,6 +424,7 @@
   function onCardClick(a) {
     if (a.form === 15) return startXuanbang(a);
     if (a.form === 12) return startLeitai(a);
+    if (a.form === 18) return startXddh(a);
     if (E.UNSUPPORTED[a.form]) return msg('未复刻', '「' + E.UNSUPPORTED[a.form] + '」在原版依赖 NPC / 独立子系统，本次复刻未包含（点击不消耗天数）。');
     if (a.form === 5) return winLiandf1(a);
     if (a.form === 6) return winDuanzaofan1(a);
@@ -1869,6 +1870,134 @@
     return h;
   }
 
+  /* ================= 仙道大会：WXddh1（三选一/场次）/ WXddh（对决）/ WXddh2（战果）/ WXddh3（奖励） ================= */
+  function startXddh(a) {
+    E.xdStart(S);
+    S.actInfo.curAction = a; // 原版 startAct 记录当前行动；关闭时按 state==3 决定是否从行动列表移除
+    save(); var h = winXddh1(a); refreshHall(); return h;
+  }
+  function fillXddhCard(h, k, entry) {
+    var p = 'WXddh1/node_info' + k + '/lay_info/';
+    var role = entry.role;
+    setPhotoIn(h.find(p + 'node_spr/spr_photo'), role);
+    setLabel(h.find(p + 'label_name/label_name'), role.mz);
+    setLabel(h.find(p + 'label_power/label_power'), showVal(role.power));
+    setLabel(h.find(p + 'label_lucky/label_lucky'), role.lucky);
+    setLabel(h.find(p + 'label_jq/label_jq'), role.jq);
+    var st = D.states[role.state - 1] || D.states[0]; setRich(h.find(p + 'label_state/label_state'), itemStr(st.name, st.grade));
+    var bd = D.bodies.filter(function (b) { return b.id === role.linggen; })[0] || D.bodies[0]; setRich(h.find(p + 'label_lg/label_lg'), itemStr(pinText(bd.pin) + bd.name, bd.grade));
+    var zm = S.zm.obj[role.zmid] || { zmmz: '散修', zmlv: 1 }; var posRow = E.zmPosRow(zm.zmlv || 1, role.zmpos) || D.zmPos[0];
+    setLabel(h.find(p + 'label_zm/label_zm'), zm.zmmz);
+    setRich(h.find(p + 'label_zm/label_pos'), itemStr(posRow.shenfen, posRow.grade));
+    var jq = E.roleJqName(role.jq || 0); setRich(h.find(p + 'label_gx/label_gx'), itemStr(jq.name, jq.grade));
+  }
+  function winXddh1(a) {
+    var h = addLayer('WXddh1');
+    E.xdStart(S);
+    function render() {
+      var xd = E.xdEnsure(S), over = E.xdIsOver(S);
+      setLabel(h.find('WXddh1/label_cur/label_cur'), '当前第' + xd.cur + '/3场');
+      setLabel(h.find('WXddh1/label_power/label_power'), '本次仙道大会战力剩余' + showVal(xd.power));
+      for (var k = 1; k <= 3; k++) {
+        var card = h.find('WXddh1/node_info' + k), entry = xd.role[k - 1];
+        if (!entry) { card.style.display = 'none'; continue; }
+        card.style.display = '';
+        if (!entry.role.new && S.role.obj[entry.role.id]) entry.role = S.role.obj[entry.role.id];
+        fillXddhCard(h, k, entry);
+        var p = 'WXddh1/node_info' + k + '/lay_info/';
+        h.find(p + 'node_res').style.display = entry.state > 0 ? '' : 'none';
+        h.show(p + 'btn_yz', entry.state === 0);
+        h.show(p + 'node_res/spr_lose', entry.state === 2);
+        h.show(p + 'node_res/spr_win', entry.state === 1);
+        setLabel(h.find(p + 'node_res/label_res'), entry.state === 1 ? '获胜' : entry.state === 2 ? '落败' : '');
+        var canAct = (S.actInfo.totalDays || 0) > 0 && !over && entry.state === 0;
+        var b = h.find(p + 'btn_yz');
+        b.style.opacity = canAct ? 1 : 0.45; b.style.pointerEvents = canAct ? 'auto' : 'none'; b.style.cursor = canAct ? 'pointer' : 'default';
+      }
+      h.find('WXddh1/node_info1').style.display = xd.role[0] ? '' : 'none';
+      h.find('WXddh1/node_info2').style.display = xd.role[1] ? '' : 'none';
+      h.find('WXddh1/node_info3').style.display = xd.role[2] ? '' : 'none';
+      setLabel(h.find('WXddh1/btn_next/Label'), xd.state === 2 ? '完成' : '下一场');
+      var nb = h.find('WXddh1/btn_next');
+      nb.style.opacity = over ? 1 : 0.45; nb.style.pointerEvents = over ? 'auto' : 'none'; nb.style.cursor = over ? 'pointer' : 'default';
+      relayout(h);
+    }
+    [1, 2, 3].forEach(function (k) {
+      h.find('WXddh1/node_info' + k + '/lay_info/btn_yz').addEventListener('click', function () {
+        var e = E.xdEnsure(S).role[k - 1];
+        if (!e || e.state !== 0) return;
+        if ((S.actInfo.totalDays || 0) <= 0) return msg('提示', '本月剩余行动天数不足');
+        if (E.xdIsOver(S)) return;
+        removeLayer(h); winXddh(k - 1, a);
+      });
+    });
+    h.on('WXddh1/btn_next', function () {
+      if (!E.xdIsOver(S)) return;
+      var r = E.xdNext(S); if (!r.ok) return msg('提示', r.msg || '当前无法继续');
+      save();
+      if (r.kind === 'next') { render(); return; }
+      winXddh3(a, function () {
+        removeLayer(h);
+        var c = E.xdClose(S); if (c.ok) save();
+        refreshHall();
+      });
+    });
+    h.on('WXddh1/btn_exit', function () {
+      removeLayer(h);
+      var c = E.xdClose(S); if (c.ok) save();
+      refreshHall();
+    });
+    render();
+    return h;
+  }
+  function winXddh(idx, a) {
+    var r = E.xdFight(S, idx); if (!r.ok) return msg('提示', r.msg);
+    save();
+    var h = addLayer('WXddh');
+    var xd = E.xdEnsure(S), opp = S.role.obj[r.roleId] || xd.role[idx].role;
+    var sides = [{ photo: S.base.photo, mz: S.base.mz, power: r.myPower, state: S.base.state }, { photo: opp.photo, mz: opp.mz, power: r.oppPower, state: opp.state }];
+    ['1', '2'].forEach(function (slot, i) {
+      var d = sides[i], p = 'WXddh/node_role/' + slot + '/';
+      setPhotoIn(h.find(p + 'spr_photo'), { photo: d.photo });
+      setLabel(h.find(p + 'label_name/label_name'), d.mz);
+      setLabel(h.find(p + 'label_power/label_power'), showVal(d.power));
+      var st = D.states[d.state - 1] || D.states[0]; setRich(h.find(p + 'label_state/label_state'), itemStr(st.name, st.grade));
+    });
+    h.hide('btn_confirm');
+    var kids = Array.prototype.filter.call(h.find('WXddh/node_des/label_des/lay_des').children, function (c) { return c.classList && c.classList.contains('og-node'); });
+    kids.forEach(function (k, i) { var el = k.querySelector('[data-name="label_des"]'); if (el && r.lines[i] !== undefined) setLabel(el, r.lines[i]); });
+    stepDriver(h, r.lines.length, function () { h.show('btn_confirm'); h.hide('btn_next'); }, 'node_des/label_des/lay_des');
+    h.on('WXddh/btn_confirm', function () {
+      var h2 = addLayer('WXddh2');
+      setRich(h2.find('node_res/label_res'), r.text);
+      h2.on('btn_over', function () { removeLayer(h2); removeLayer(h); winXddh1(a); });
+    });
+    refreshHall();
+    return h;
+  }
+  function winXddh3(a, onDone) {
+    var info = E.xdGrant(S); save();
+    var h = addLayer('WXddh3');
+    var suc = h.find('WXddh3/node_res/node_suc'), fail = h.find('WXddh3/node_res/node_fail');
+    suc.style.display = info.wins > 0 ? '' : 'none';
+    fail.style.display = info.wins > 0 ? 'none' : '';
+    if (info.wins > 0) {
+      setRich(h.find('WXddh3/node_res/node_suc/label_res'), '本次仙道大会共取得' + info.wins + '胜');
+      if (info.ok) {
+        var aw = info.award;
+        setRich(h.find('WXddh3/node_res/node_suc/label_name'), itemStr(aw.name, aw.grade));
+        setSpriteSrc(h.find('WXddh3/node_res/node_suc/spr_type'), 'ui', 'wx0' + aw.type);
+        setLabel(h.find('WXddh3/node_res/node_suc/lay_power/label_power'), '+' + showVal(aw.power));
+        setLabel(h.find('WXddh3/node_res/node_suc/label_num'), 'x' + aw.count);
+      }
+    } else {
+      setRich(h.find('WXddh3/node_res/node_fail/label_res'), '本次仙道大会没有取得胜利');
+    }
+    h.on('WXddh3/btn_confirm', function () { removeLayer(h); if (onDone) onDone(); });
+    relayout(h);
+    return h;
+  }
+
   /* ---------------- 窗口注册表 ---------------- */
   var WINS = { WXinxi: winXinxi, WGongfa: winGongfa, WLingshou: function () { winBagList('ls'); }, WLingqi: function () { winBagList('lq'); }, WDanyao: winDanyao, WChuwj: winChuwj, WZongmen: winZongmen, WHurt: winHurt, WJiaowang: winJiaowang };
 
@@ -1940,6 +2069,16 @@
         if (!S.lt.role.length) { S.lt.first = false; E.ltGetRole(S); }
         if (kind === 'Leitai1') return winLeitai1(la);
         return winLeitai(0, la);
+      }
+      if (kind === 'Xddh1' || kind === 'XddhBattle' || kind === 'Xddh3') {
+        var xa = D.actions.filter(function (x) { return x.id === 933; })[0];
+        S.actInfo.totalDays = 30; if (S.actInfo.actList.indexOf(933) < 0) S.actInfo.actList.push(933);
+        S.xd = null; E.xdStart(S);
+        if (kind === 'Xddh1') return winXddh1(xa);
+        if (kind === 'XddhBattle') return winXddh(0, xa);
+        S.xd.state = 3; S.xd.cur = 3; S.xd.res = [1, 1, 2];
+        S.xd.role.forEach(function (e, i) { if (e) e.state = i === 2 ? 2 : 1; });
+        return winXddh3(xa, function () { });
       }
       if (kind === 'Tufa') {
         if (!S.role.list.length) E.initNewRole(S, 1, 1, S.zm.zmid);

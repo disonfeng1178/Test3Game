@@ -52,7 +52,7 @@
       zm: { zmmz: '', zmid: 1, zmlv: 1, zmRole: [], role: {}, list: [1], obj: {} },
       role: { list: [], obj: {} },
       tfData: null, pendingJw: null,
-      xb: { state: 0, role: [], curRole: 0 }, xbjl: { list: [] }, lt: { role: [], idx: 0, first: false },
+      xb: { state: 0, role: [], curRole: 0 }, xbjl: { list: [] }, lt: { role: [], idx: 0, first: false }, xd: null,
       gf: { list: [], first: false, power: 0 },
       ls: { list: [], power: 0, point: 0, add: 0 },
       lq: { list: [], power: 0 },
@@ -182,6 +182,7 @@
   function rollActions(S) {
     var b = S.base, ai = S.actInfo;
     ai.useList = []; ai.pending = null; ai.totalDays = 30;
+    S.xd = xdBlank(); // 原版：新月份重置仙道大会进度（initXdInfo）
     var picked = [], locked = null;
     for (var l = 0; l <= b.zmlv; l++) {
       var rows = D.actions.filter(function (a) { return a.zm_level === l; });
@@ -211,12 +212,12 @@
 
   function pushDialog(S, o) { S.dialog.push(o); if (S.dialog.length > 60) S.dialog.shift(); }
 
-  function endAct(S, days) {
+  function endAct(S, days, removeIf) {
     var ai = S.actInfo;
     ai.totalDays -= days;
     ai.pending = null;
     var cur = ai.curAction;
-    if (cur && cur.only_m === 1) ai.actList = ai.actList.filter(function (id) { return id !== cur.id; });
+    if (cur && cur.only_m === 1 && removeIf !== false) ai.actList = ai.actList.filter(function (id) { return id !== cur.id; });
     // 原版：行动结束有 100*rand < action.rate 概率触发一次「行动事件」（与修士交往，改变交情）
     if (cur && cur.rate && (S.base.guideId || 1000) >= 1000 && 100 * Math.random() < cur.rate) {
       var jw = dealEvent(S, cur.form);
@@ -1229,6 +1230,163 @@
     return { ok: true, res: res, win: res === 1, lines: row ? row.des.split('|') : [], roleId: opp.id, opp: opp, table: table, delta: dl, stakeWin: stakeWin, myPower: myPower, saved: saved };
   }
 
+  /* ---------------- 仙道大会（WXddh1 名单 / WXddh 对决 / WXddh2 结果 / WXddh3 奖励；xxrs_xddh + xxrs_xddh_jl） ---------------- */
+  function xdBlank() { return { role: [], idx: 0, state: 0, cur: 1, power: 0, old: [], res: [], awarded: false }; }
+  function xdEnsure(S) { if (!S.xd || !Array.isArray(S.xd.role)) S.xd = xdBlank(); return S.xd; }
+  function xdRow(id) { for (var i = 0; i < D.xddh.length; i++) if (D.xddh[i].id === id) return D.xddh[i]; return null; }
+  // 原版 WXddh1.getXtRole2：在 is_appear=0 的 4 行里抽 1 行，据此新建 count 名临时对手（不入册）
+  function xdNewBatch(S, count) {
+    var out = []; if (count <= 0) return out;
+    var pool = D.xddh.filter(function (x) { return x.is_appear == 0; });
+    var row = U.pick(pool); if (!row) return out;
+    var zhi = S.base.zhiwei || 1;
+    for (var i = 0; i < count; i++) {
+      var n = zhi + U.rnd(row.shenfen_lv1, row.shenfen_lv2); n = Math.max(1, Math.min(9, n));
+      var zmlv = 1, zmid = null;
+      if (row.is_zm == 9) {
+        var others = (S.zm.list || []).filter(function (id) { return id != 1; });
+        if (others.length) { zmid = U.pick(others); zmlv = (S.zm.obj[zmid] || {}).zmlv || 1; }
+      }
+      var r = initNewRole(S, zmlv, n, zmid, false);
+      if (!r) continue;
+      r.new = true;
+      if (S.xd.old.indexOf(r.id) < 0) S.xd.old.push(r.id);
+      out.push({ role: r, table: row.id, state: 0 });
+    }
+    return out;
+  }
+  // 原版 WXddh1.getXtRole1：外宗已登场未陨落弟子（>2 人时）按交情/职位匹配，抽 1 名不重复的旧识
+  function xdOldRoles(S) {
+    var xd = S.xd, out = [];
+    var zhi = S.base.zhiwei || 1;
+    var others = (S.role.list || []).filter(function (id) { var r = S.role.obj[id]; return r && !r.die && r.zmid !== S.zm.zmid; });
+    if (others.length > 2) {
+      var rows = D.xddh.filter(function (x) { return x.is_appear == 1; });
+      others.forEach(function (id) {
+        var r = S.role.obj[id], cand = [];
+        rows.forEach(function (w) {
+          if (w.jq1 <= r.jq && w.jq2 >= r.jq && zhi + w.shenfen_lv1 <= r.zmpos && zhi + w.shenfen_lv2 >= r.zmpos && r.zmpos <= 9) cand.push({ role: r, table: w.id, state: 0 });
+        });
+        if (cand.length) out.push(U.pick(cand));
+      });
+      if (out.length > 1) {
+        out = [U.pick(out)];
+        if (xd.old.indexOf(out[0].role.id) >= 0) return [];
+        xd.old.push(out[0].role.id);
+      }
+    }
+    return out;
+  }
+  function xdGetXtRole(S) {
+    var xd = xdEnsure(S);
+    var a = xdOldRoles(S);
+    var b = xdNewBatch(S, 3 - a.length);
+    xd.role = a.concat(b);
+    return xd;
+  }
+  // 进入 WXddh1（init）：state 0 → 1，抽 3 名对手，记录本次仙道大会起始战力
+  function xdStart(S) {
+    var xd = xdEnsure(S);
+    if (xd.state === 0) {
+      xd.state = 1; xd.old = [];
+      xdGetXtRole(S);
+      if (xd.cur === 1 && xd.res.length < xd.cur) xd.power = power(S);
+    }
+    return xd;
+  }
+  function xdIsOver(S) { var xd = xdEnsure(S); return xd.res.length >= xd.cur || xd.state === 2; }
+  function xdNext(S) { // WXddh1.btn_next
+    var xd = xdEnsure(S);
+    if (xd.state === 1) { xd.cur++; xdGetXtRole(S); return { ok: true, kind: 'next' }; }
+    if (xd.state === 2) { xd.state = 3; return { ok: true, kind: 'award' }; }
+    return { ok: false, msg: '当前无法继续' };
+  }
+  function xdSaveRole(S, role) {
+    if (role.new) delete role.new;
+    if (S.role.obj[role.id] || S.role.list.indexOf(role.id) >= 0) {
+      var nid = S.role.list.length + 1; while (S.role.obj[nid]) nid++;
+      role.id = nid;
+    }
+    S.role.list.push(role.id); S.role.obj[role.id] = role;
+    setZmRole(S, role.zmid, role.id, role.zmpos, true);
+    return role.id;
+  }
+  // WXddh.init + getRwd：立即结算胜负、入册、交情、剩余战力扣减、天数 -1、结局态
+  function xdFight(S, idx) {
+    var xd = xdEnsure(S), entry = xd.role[idx];
+    if (!entry) return { ok: false, msg: '没有该对手' };
+    if (entry.state !== 0) return { ok: false, msg: '该对手已挑战' };
+    if (xd.state !== 1) return { ok: false, msg: '当前无法挑战' };
+    if (xdIsOver(S)) return { ok: false, msg: '本场已结束' };
+    if ((S.actInfo.totalDays || 0) <= 0) return { ok: false, msg: '本月剩余行动天数不足' };
+    if (!(xd.power > 0)) xd.power = power(S);
+    var table = xdRow(entry.table) || { id: 0, jiaow_content1: '与其交情%', jiaow_content2: '与其交情%', award1: '6|0|0|0', award2: '6|0|0|0' };
+    var opp = entry.role, myPower = xd.power;
+    var ratio = myPower / Math.max(1, opp.power);
+    var t = ratio < 0.5 ? -1 : ratio < 0.9 ? 0.2 : ratio < 1 ? 0.5 : 1.1;
+    var res = Math.random() < t ? 5 : 6; // 5 胜 / 6 负（对应 xxrs_leit_des type 5/6）
+    var e = res - 4; // 1 胜 / 2 负
+    var pool = D.leitDes[res] || D.leitDes[1] || [];
+    var ld = U.pick(pool);
+    var lines = ld ? ld.des.split('|') : [];
+    if (S.role.list.indexOf(opp.id) < 0) xdSaveRole(S, opp);
+    var parts = String(table['award' + e]).split('|');
+    var n = Number(parts[1]) || 0;
+    setRoleProp(S, opp.id, 'jq', (opp.jq || 0) + n);
+    var rtext = fmtArgs(String(table['jiaow_content' + e]), [n > 0 ? '+' + n : String(n)]);
+    setRoleProp(S, opp.id, 'jw', rtext);
+    entry.role = S.role.obj[opp.id] || opp;
+    entry.state = e;
+    xd.res.push(e);
+    if (e === 2) { xd.power = 0; xd.state = 2; }
+    else {
+      var k = U.rnd(88, 99);
+      if (xd.power >= opp.power) xd.power -= opp.power * k / 100; else xd.power -= xd.power * k / 100;
+      xd.power = Math.floor(xd.power); if (xd.power < 1) xd.power = 1;
+      if (xd.cur === 3) xd.state = 2;
+    }
+    S.actInfo.totalDays -= 1;
+    if (S.actInfo.totalDays <= 0) xd.state = 2;
+    return { ok: true, res: res, win: res === 5, e: e, lines: lines, roleId: opp.id, myPower: myPower, oppPower: opp.power, text: rtext, delta: n, cur: xd.cur, power: xd.power, xdState: xd.state };
+  }
+  // WXddh3.init：按胜场结算奖励（xxrs_xddh_jl[zhiwei].award{wins} → xxrs_lingy 按 type 分组随机 1 种 × count）
+  function xdAwardInfo(S) {
+    var xd = xdEnsure(S);
+    var wins = 0; xd.res.forEach(function (r) { if (r === 1) wins++; });
+    var out = { wins: wins, ok: false, award: null };
+    if (wins > 0) {
+      var z = Math.max(1, Math.min(9, S.base.zhiwei || 1));
+      var row = D.xddhJl.filter(function (x) { return x.id === z; })[0] || D.xddhJl[0];
+      var parts = String(row ? row['award' + wins] : '').split('|');
+      var kind = Number(parts[1]) || 1, count = Number(parts[3]) || 0;
+      var pool = D.lingy.filter(function (x) { return x.type === kind; });
+      if (pool.length && count > 0) {
+        var ly = U.pick(pool);
+        out.ok = true; out.award = { id: ly.id, name: ly.name, grade: ly.grade, type: ly.type, power: ly.power, count: count, kind: kind };
+      }
+    }
+    return out;
+  }
+  function xdGrant(S) {
+    var xd = xdEnsure(S);
+    var info = xdAwardInfo(S);
+    if (!xd.awarded && info.ok) {
+      var a = info.award;
+      S.ly[a.id] = S.ly[a.id] || { num: 0 };
+      S.ly[a.id].num += a.count;
+      xd.awarded = true;
+    }
+    return info;
+  }
+  function xdClose(S) { // WXddh1.btn_exit → 原版 endAct(0)：不扣天数；state==3 才从行动列表移除
+    var xd = xdEnsure(S);
+    var a = D.actions.filter(function (x) { return x.form === 18; })[0];
+    if (!a || S.actInfo.actList.indexOf(a.id) < 0) return { ok: false };
+    S.actInfo.curAction = a;
+    endAct(S, 0, xd.state === 3);
+    return { ok: true, removed: xd.state === 3 };
+  }
+
   /* ---------------- 玩家公开快照（在线排行榜/擂台/拜访等公共数据的最小集合；格式见 docs/snapshot-format.md） ---------------- */
   function publicSnapshot(S, extra) {
     extra = extra || {};
@@ -1275,6 +1433,7 @@
     initNewRole: initNewRole, setRoleProp: setRoleProp, roleJqName: roleJqName, zmPosRow: zmPosRow, ZMPOS_TXT: ZMPOS_TXT,
     xbEnsure: xbEnsure, xbFight: xbFight, xbBuildRoles: xbBuildRoles, xbWinChance: xbWinChance, xbjlList: xbjlList, claimXbjl: claimXbjl, beginZeroAct: beginZeroAct,
     ltGetRole: ltGetRole, ltEnsure: ltEnsure, ltIgnore: ltIgnore, ltFight: ltFight, leitRow: leitRow,
+    xdStart: xdStart, xdNext: xdNext, xdFight: xdFight, xdGrant: xdGrant, xdAwardInfo: xdAwardInfo, xdClose: xdClose, xdEnsure: xdEnsure, xdGetXtRole: xdGetXtRole, xdRow: xdRow, xdIsOver: xdIsOver,
     applyTufaChoice: applyTufaChoice, eventContent: eventContent, publicSnapshot: publicSnapshot,
     addGong: addGong, addLs: addLs, addLq: addLq, addCl: addCl, addDy: addDy,
     UNSUPPORTED: UNSUPPORTED

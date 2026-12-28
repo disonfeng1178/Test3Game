@@ -311,6 +311,19 @@ try {
   await click('btn_over'); await sleep(280); await audit('53-leitai1-after'); await shot('53-leitai1-after');
   await click('btn_exit'); await sleep(160);
 
+  // ===== 仙道大会：三选一列表 / 对决 / 战果 / 奖励 =====
+  await openAudit('Xddh1'); await audit('54-xddh1'); await shot('54-xddh1');
+  const xdYz = await ev(`(function(){ var h=window.__og.layers().slice(-1)[0]; var els=h.root.querySelectorAll('[data-path$="btn_yz"]'); for (var i=0;i<els.length;i++){ var e=els[i]; if (e.style.display!=='none' && e.offsetParent!==null){ e.click(); return 'ok'; } } return 'none'; })()`);
+  if (xdYz !== 'ok') console.log('WARN: 仙道大会无可用挑战按钮:', xdYz);
+  await sleep(260); await audit('55-xddh-battle'); await shot('55-xddh-battle');
+  for (let i = 0; i < 4; i++) { await click('btn_next'); await sleep(60); }
+  await audit('55b-xddh-battle-done'); await shot('55b-xddh-battle-done');
+  await click('btn_confirm'); await sleep(240); await audit('56-xddh-result'); await shot('56-xddh-result');
+  await click('btn_over'); await sleep(280); await audit('57-xddh1-after'); await shot('57-xddh1-after');
+  await click('btn_exit'); await sleep(160);
+  await openAudit('Xddh3'); await audit('58-xddh3'); await shot('58-xddh3');
+  await click('btn_confirm'); await sleep(160);
+
   // 输出报告
   let total = 0;
   for (const tag in report) {

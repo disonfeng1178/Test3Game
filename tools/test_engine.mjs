@@ -405,4 +405,48 @@ console.log(`24个月模拟: 境界=${D.states[S5.base.state - 1].name} 战力=$
   console.log('擂台 OK：应战天数', SL.actInfo.totalDays, '；彩头', lr.stakeWin);
 }
 
+// ===== 仙道大会：对手生成 / 对决结算 / 剩余战力 / 胜场奖励 / 0 天关闭 =====
+{
+  const SX2 = E.newState(); E.confirmCandidate(SX2, E.rollCandidates(SX2)[0], { linggen: 1101, modOn: false });
+  SX2.actInfo.totalDays = 30; SX2.actInfo.actList = [933];
+  const xd = E.xdStart(SX2);
+  assert.ok(xd.state === 1 && xd.role.length >= 1 && xd.role.length <= 3, '仙道大会生成 1~3 名对手');
+  assert.ok(xd.power > 0, '本次仙道大会战力已记录');
+  assert.ok(xd.role.every((e) => e.state === 0 && e.role.new === true), '初始对手均为未入册的临时角色');
+  const t0 = xd.role[0]; t0.role.power = 1;
+  const fr = withRandom(0.5, () => E.xdFight(SX2, 0));
+  assert.ok(fr.ok && fr.win === true && fr.res === 5 && t0.state === 1, '战力≥对手必胜（5=胜）');
+  assert.equal(SX2.actInfo.totalDays, 29, '每场比试耗时 1 天');
+  assert.ok(SX2.role.obj[fr.roleId] === t0.role, '新对手结算后入册');
+  assert.ok(t0.role.jq === fr.delta && (t0.role.jw || []).length === 1, '交情按 award1 变化并写入交往记录');
+  assert.ok(fr.lines.length === 4 && fr.text.length > 0, '战况 4 行 + 战果文案');
+  assert.ok(xd.power >= 1 && xd.power < fr.myPower, '获胜后剩余战力按 88%~99% 扣减');
+  assert.equal(E.xdFight(SX2, 0).ok, false, '同一对手不能重复挑战');
+  assert.ok(E.xdIsOver(SX2), '本场已结束（可进入下一场）');
+  let nx = E.xdNext(SX2);
+  assert.ok(nx.ok && nx.kind === 'next' && xd.cur === 2 && xd.role.length >= 1, '下一场：场次 +1 并刷新对手');
+  assert.ok(!E.xdIsOver(SX2), '新一场未结束');
+  xd.power = 1; xd.role[0].role.power = 999999;
+  const lr2 = withRandom(0.5, () => E.xdFight(SX2, 0));
+  assert.ok(lr2.ok && lr2.win === false && lr2.res === 6 && xd.state === 2 && xd.power === 0, '战力<对手一半必败并结束大会');
+  assert.equal(SX2.actInfo.totalDays, 28);
+  nx = E.xdNext(SX2);
+  assert.ok(nx.ok && nx.kind === 'award' && xd.state === 3, '完成 → 进入奖励结算');
+  const gi = E.xdGrant(SX2);
+  assert.ok(gi.wins === 1 && gi.ok && gi.award && gi.award.count > 0, '按胜场获得灵源奖励');
+  assert.equal(SX2.ly[gi.award.id].num, gi.award.count, '灵源进入背包');
+  E.xdGrant(SX2); assert.equal(SX2.ly[gi.award.id].num, gi.award.count, '奖励不重复发放');
+  const cr = E.xdClose(SX2);
+  assert.ok(cr.ok && cr.removed && !SX2.actInfo.actList.includes(933), '完成后关闭：行动从列表移除');
+  assert.equal(SX2.actInfo.totalDays, 28, '关闭不额外扣天');
+  const SX3 = E.newState(); E.confirmCandidate(SX3, E.rollCandidates(SX3)[0], { linggen: 1101, modOn: false });
+  SX3.actInfo.actList = [933]; E.xdStart(SX3);
+  const cr2 = E.xdClose(SX3);
+  assert.ok(cr2.ok && !cr2.removed && SX3.actInfo.actList.includes(933), '未完成关闭：行动保留、可再次进入');
+  SX3.xd.res = [2, 2, 2]; assert.equal(E.xdAwardInfo(SX3).wins, 0); assert.equal(E.xdAwardInfo(SX3).ok, false);
+  SX3.xd.res = [1, 1, 1]; const g3 = E.xdAwardInfo(SX3);
+  assert.ok(g3.ok && g3.wins === 3 && g3.award.count >= 1 && g3.award.type >= 1 && g3.award.type <= 5, '3 胜奖励读取 xxrs_xddh_jl 对应档位');
+  console.log('仙道大会 OK：首场对手', xd.role.length, '；胜场奖励', gi.award.name, 'x' + gi.award.count, '；3 胜奖励', g3.award.name, 'x' + g3.award.count);
+}
+
 console.log('\n全部引擎自检通过 ✔');
