@@ -1013,6 +1013,15 @@
           el.style.left = (12 + col * 229) + 'px'; el.style.top = (10 + row * 214) + 'px'; el.style.bottom = 'auto';
           setRich(q(el, 'label_name'), itemStr(o.name, o.grade));
           setLabel(q(el, 'label_pin'), '已炼化 +' + o.power);
+          el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer'; el.title = '点击炼化异火：永久 +' + (o.lh_power || 0) + ' 根基战力';
+          el.addEventListener('click', function () {
+            confirmBox('炼化异火', '确定炼化 ' + itemStr(o.name, o.grade) + ' 吗？\n炼化后永久获得 <color=#36A800>+' + (o.lh_power || 0) + '</color> 战力，异火消失', function () {
+              var i = S.yh.list.indexOf(id); if (i >= 0) S.yh.list.splice(i, 1);
+              S.base.power += (o.lh_power || 0); S.base.useDy = S.base.useDy || 0;
+              E.recalc(S); save(); refreshHall(); render();
+              msg('炼化成功', '炼化 ' + itemStr(o.name, o.grade) + '，战力 +' + (o.lh_power || 0));
+            });
+          });
           content.appendChild(el); items.push(el);
         });
       } else if (cur === 'bw') {

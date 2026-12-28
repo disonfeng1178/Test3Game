@@ -118,3 +118,5 @@ node tools/prefab_list.mjs WGongfa                        # 只列带文字/按�
 - **融合结果**：`winFuseResult(form, r)` 打开 `WGongfa2/WLingshou2/WLingqi2`；`lay_power` 是原版横向 Layout（容器高 0，运行时会把战力挪到框外），这里用 `restoreAuthored()` 还原 prefab 编辑态坐标并停用该节点布局器，使"战力 +N"落在右侧底框内；`label_power` 是 Label 用 `setLabel` 赋值。
 - **修复**：`OrigUI.render` 的 `handle.show(p, on)` 单参数调用原先会被当成隐藏（`on` undefined），现默认显示（仅 `on === false` 时隐藏）。
 - **审计扩展**：`og_audit.mjs` 增至 61 个画面状态（新增 29 个：WLocal 事件/发现/结果面板、WCaiyao、WLiandf1、WLiandf 事件/奖励、WDuanzaofan1/下拉/结果/奖励、WZongmenrenwu1/结果/奖励、WXinxi2/最大档/结果、WGongfa2/WLingshou2/WLingqi2 融合结果），并加入 `window.__og.auditOpen(kind)` 审计钩子（用引擎在存档副本上生成真实结果后直接开窗，不污染真实存档）。基线：61 状态 0 违规 0 JS 异常。
+
+- 补：储物戒·异火页签点击可"炼化"（弹出确认框 → 扣除异火并永久加 `lh_power` 到根基战力）。
