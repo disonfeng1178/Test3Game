@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prefab preview</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+#stage{position:fixed;inset:0}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script src="ui-prefabs.js"></script>
+<script src="orig-render.js"></script>
+<script>
+  var p = new URLSearchParams(location.search).get('p') || 'VHall';
+  var h = OrigUI.render(p, { standalone: true });
+  document.getElementById('stage').appendChild(h.outer);
+  window.__h = h;
+  function fit() {
+    var s = Math.min(window.innerWidth / 750, window.innerHeight / 1334);
+    h.stage.style.left = '0'; h.stage.style.top = '0'; h.stage.style.marginLeft = '0'; h.stage.style.marginTop = '0';
+    h.stage.style.transformOrigin = '0 0';
+    h.stage.style.transform = 'translate(' + ((window.innerWidth - 750 * s) / 2) + 'px,' + ((window.innerHeight - 1334 * s) / 2) + 'px) scale(' + s + ')';
+  }
+  window.addEventListener('resize', fit);
+  fit(); setTimeout(fit, 60); setTimeout(fit, 400);
+  setTimeout(function () {
+    var r = h.stage.getBoundingClientRect();
+    var o = h.outer.getBoundingClientRect();
+    document.body.setAttribute('data-dbg', JSON.stringify({ iw: innerWidth, ih: innerHeight, dpr: devicePixelRatio, o: [o.width, o.height], sr: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)], tf: h.stage.style.transform }));
+  }, 600);
+</script>
+</body>
+</html>

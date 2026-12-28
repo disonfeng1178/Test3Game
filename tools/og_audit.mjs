@@ -1,0 +1,157 @@
+// 原版 UI 复刻版 · 文案溢出/越界自检（Chrome headless + CDP）
+// 用法: node tools/og_audit.mjs [截图目录]
+// 逐屏走查：每个可见文字行，检查是否超出所在节点盒子 / 舞台 / 面板；输出违规清单并在截图目录保存现场截图。
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const SHOT = process.argv[2] || '/tmp/og-audit';
+fs.mkdirSync(SHOT, { recursive: true });
+const W = 750, H = 1334, PORT = 9400 + Math.floor(Math.random() * 200), HTTP = 8126;
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const server = spawn('python3', ['-m', 'http.server', String(HTTP), '--bind', '127.0.0.1', '--directory', path.resolve(import.meta.dirname, '..')], { stdio: 'ignore' });
+const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=/tmp/og-audit-${Date.now()}`, '--no-first-run', '--disable-gpu', '--hide-scrollbars', `--window-size=${W},${H}`, 'about:blank'], { stdio: 'ignore' });
+async function waitJson(u, tries = 80) { for (let i = 0; i < tries; i++) { try { const r = await fetch(u); if (r.ok) return await r.json(); } catch (e) { } await sleep(200); } throw new Error('timeout ' + u); }
+let ws, id = 0; const pending = new Map(); const jsErrors = [];
+function send(method, params = {}) { const i = ++id; ws.send(JSON.stringify({ id: i, method, params })); return new Promise((res, rej) => pending.set(i, { res, rej })); }
+async function ev(expr) {
+  const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
+  if (r.exceptionDetails) throw new Error('eval: ' + ((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text) + ' :: ' + expr.slice(0, 100));
+  return r.result.value;
+}
+async function shot(name) { const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(SHOT, name + '.png'), Buffer.from(r.data, 'base64')); }
+async function click(rel) {
+  const r = await ev(`(function(){ var hs = window.__og.layers(); var h = hs[hs.length-1]; var els = h.root.querySelectorAll('[data-path]'); var suf = '/' + ${JSON.stringify(rel)}; for (var i=0;i<els.length;i++){ if (els[i].dataset.path === h.name + '/' + ${JSON.stringify(rel)} || els[i].dataset.path.endsWith(suf)) { els[i].click(); return 'ok'; } } return 'MISSING'; })()`);
+  if (r !== 'ok') throw new Error('click ' + rel + ': ' + r);
+  await sleep(140);
+}
+async function clickCard(name) {
+  const r = await ev(`(function(){ var h=window.__og.layers()[0]; var content=h.find('node_top/node_action_select/New ScrollView/view/content'); var cards=content.children; for (var i=0;i<cards.length;i++){ var nm=cards[i].querySelector('[data-name="label_name"]'); if(nm && nm.innerText.trim()===${JSON.stringify(name)}){ cards[i].click(); return 'ok'; } } return 'notfound'; })()`);
+  if (r !== 'ok') throw new Error('card ' + name + ': ' + r);
+  await sleep(160);
+}
+
+// 注入审计函数：返回违规数组
+const AUDIT_FN = `window.__audit = function(tag){
+  var out = [];
+  var layers = window.__og.layers();
+  if (!layers.length) return out;
+  // 顶层若为全屏遮罩弹窗，则只审计它；否则审计所有层
+  function hasMask(h){ var m = h.root.querySelectorAll('[data-name="node_mask"]'); for (var i=0;i<m.length;i++){ var r=m[i].getBoundingClientRect(); if (r.width>600 && r.height>1000 && m[i].getClientRects().length) return true; } return false; }
+  var auditFrom = 0; for (var i=layers.length-1;i>=0;i--){ if (i<layers.length-1 && hasMask(layers[i])) { auditFrom = i+1; break; } }
+  for (var li=auditFrom; li<layers.length; li++){
+    var h = layers[li];
+    var stR = h.stage.getBoundingClientRect(); var s = stR.width/750 || 1;
+    var texts = h.stage.querySelectorAll('.og-label, .og-richtext');
+    for (var ti=0; ti<texts.length; ti++){
+      var vis = texts[ti];
+      if (!vis.getClientRects().length) continue;
+      var node = vis.parentElement; if (!node || !node.dataset || !node.dataset.path) continue;
+      var sp = vis._textSpan || vis.querySelector('span'); if (!sp) continue;
+      var txt = (sp.textContent || '').replace(/\\s+/g,' ').trim(); if (!txt) continue;
+      var range = document.createRange(); range.selectNodeContents(sp);
+      var lines = range.getClientRects(); if (!lines.length) continue;
+      var nr = node.getBoundingClientRect();
+      var maxOver = 0, side = '';
+      for (var k=0;k<lines.length;k++){
+        var lr = lines[k]; if (lr.width < 1 || lr.height < 1) continue;
+        var o = { r: lr.right - nr.right, l: nr.left - lr.left, b: lr.bottom - nr.bottom, t: nr.top - lr.top };
+        var m = Math.max(o.r, o.l); if (m > maxOver) { maxOver = m; side = o.r >= o.l ? 'right' : 'left'; }
+        var stO = Math.max(lr.right - stR.right, stR.left - lr.left, lr.bottom - stR.bottom, stR.top - lr.top);
+        if (stO / s > 2) out.push({tag:tag, layer:h.name, path:node.dataset.path, text:txt.slice(0,26), kind:'STAGE', px:Math.round(stO/s)});
+      }
+      if (maxOver / s > 2) out.push({tag:tag, layer:h.name, path:node.dataset.path, text:txt.slice(0,26), kind:'NODE-'+side, px:Math.round(maxOver/s), box:Math.round(nr.width/s)+'x'+Math.round(nr.height/s), ov: (vis.dataset ? (vis.dataset.ov===undefined?'rich':('ov'+vis.dataset.ov)) : '?')});
+    }
+  }
+  return out;
+};`;
+
+const report = {}; // tag -> violations
+async function audit(tag, doShot) {
+  const v = await ev(`JSON.stringify(window.__audit(${JSON.stringify(tag)}))`);
+  const arr = JSON.parse(v || '[]');
+  const seen = new Set(); const uniq = [];
+  for (const x of arr) { const key = [x.layer, x.path, x.text, x.kind, x.px].join('|'); if (!seen.has(key)) { seen.add(key); uniq.push(x); } }
+  report[tag] = uniq;
+  if (uniq.length) { if (doShot !== false) await shot(tag.replace(/[^\w\u4e00-\u9fa5-]+/g, '_')); }
+  return uniq;
+}
+
+try {
+  await waitJson(`http://127.0.0.1:${PORT}/json/version`);
+  const list = await waitJson(`http://127.0.0.1:${PORT}/json/list`);
+  const page = list.find((t) => t.type === 'page');
+  ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+  ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id && pending.has(d.id)) { const p = pending.get(d.id); pending.delete(d.id); d.error ? p.rej(new Error(JSON.stringify(d.error))) : p.res(d.result); } else if (d.method === 'Runtime.exceptionThrown') jsErrors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text); };
+  await send('Page.enable'); await send('Runtime.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+  await send('Page.navigate', { url: `http://127.0.0.1:${HTTP}/index.html` }); await sleep(1000);
+  await ev(`localStorage.clear()`);
+  await send('Page.reload'); await sleep(1200);
+  await ev(AUDIT_FN);
+
+  await audit('01-linggen'); await shot('01-linggen');
+  // 逐个品阶/形态页面状态抽样
+  await click('node_up/node_select_page/item_mod'); await sleep(80);
+  await audit('01b-linggen-pin');
+  await click('node_up/btn_next'); await sleep(250);
+  await audit('02-shenfen'); await shot('02-shenfen');
+  await click('node_up/btn_next'); await sleep(350);
+  await audit('03-hall'); await shot('03-hall');
+
+  // 消息弹窗
+  await click('node_down/lay_btn/btn_jw'); await sleep(200); await audit('04-msg'); await click('btn_exit'); await sleep(120);
+  await click('node_down/lay_btn/btn_bz'); await sleep(200); await audit('04b-msg-bz'); await click('btn_exit'); await sleep(120);
+
+  // 练功房：天数弹窗 + 结果
+  await clickCard('练功房'); await audit('05-usedays'); await shot('05-usedays');
+  await click('node_use_days/btn_confirm'); await sleep(280); await audit('06-liangf-result'); await shot('06-liangf-result');
+  await click('btn_exit'); await sleep(150);
+
+  // 藏经阁：固定天数确认 + 结果
+  await clickCard('藏经阁'); await audit('07-usedays2'); await shot('07-usedays2');
+  await click('node_use_days2/btn_confirm'); await sleep(280); await audit('08-cangjg-result'); await shot('08-cangjg-result');
+  await click('btn_exit'); await sleep(150);
+
+  // 信息 / 破境
+  await click('node_down/lay_btn/btn_xx'); await sleep(240); await audit('09-xinxi'); await shot('09-xinxi');
+  await click('node_info/node_pj/btn_pj'); await sleep(240); await audit('10-pojing'); await shot('10-pojing');
+  await click('btn_back'); await sleep(120); // 破境返回大厅（信息窗口在进入破境时已关闭）
+
+  // 功法：已修炼 / 未修炼 / 融合
+  await click('node_down/lay_btn/btn_gf'); await sleep(240); await audit('11-gongfa-sy'); await shot('11-gongfa-sy');
+  await click('node_btn/btn_wsy'); await sleep(200); await audit('12-gongfa-wsy'); await shot('12-gongfa-wsy');
+  await click('node_btn/btn_rh'); await sleep(200); await audit('13-gongfa-rh'); await shot('13-gongfa-rh');
+  await click('node_rh/btn_add_all'); await sleep(200); await audit('13b-gongfa-rh-selected');
+  await click('node_btn/btn_sy'); await sleep(150);
+  await click('btn_back'); await sleep(150);
+
+  // 下月确认 + 月结
+  await click('node_down/lay_btn/btn_xy'); await sleep(220); await audit('14-xiayue'); await shot('14-xiayue');
+  await click('btn_confirm'); await sleep(280); await audit('15-month-end'); await shot('15-month-end');
+  await click('btn_exit'); await sleep(150); await audit('16-hall-month2');
+
+  // 未接入窗口的提示弹窗（灵兽）
+  await click('node_down/lay_btn/btn_ls'); await sleep(220); await audit('17-msg-ls'); await click('btn_exit'); await sleep(120);
+
+  // 输出报告
+  let total = 0;
+  for (const tag in report) {
+    const arr = report[tag];
+    if (!arr.length) continue;
+    console.log(`\n## ${tag}  (${arr.length})`);
+    for (const x of arr) { total++; console.log(`  [${x.kind}${x.px ? ' ' + x.px + 'px' : ''}] ${x.layer || x.layer} :: ${x.path} :: "${x.text}"${x.box ? ' box ' + x.box + ' ' + (x.ov || '') : ''}`); }
+  }
+  console.log(`\n审计完成：${Object.keys(report).length} 个画面状态，违规 ${total} 处；JS 异常 ${jsErrors.length} 条`);
+  if (jsErrors.length) console.log(jsErrors.join('\n'));
+  fs.writeFileSync(path.join(SHOT, 'audit-report.json'), JSON.stringify({ report, jsErrors }, null, 1));
+  if (total || jsErrors.length) process.exitCode = 2;
+} catch (e) {
+  console.error('AUDIT FAILED:', e.message);
+  process.exitCode = 1;
+} finally {
+  try { ws && ws.close(); } catch (e) { }
+  chrome.kill('SIGKILL'); server.kill('SIGKILL');
+}

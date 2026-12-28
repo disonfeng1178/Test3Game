@@ -1,0 +1,13 @@
+/* 原版 UI 复刻版样式：只负责舞台与自适应，其余全部由 orig-render.js 内联样式还原 */
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+body { font-family: "PingFang SC", "Hiragino Sans GB", "Heiti SC", "Microsoft YaHei", sans-serif; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+#app { position: fixed; inset: 0; background: #000; overflow: hidden; }
+.og-outer { position: absolute; inset: 0; overflow: hidden; }
+.og-stage { position: absolute; left: 0; top: 0; width: 750px; height: 1334px; overflow: hidden; transform-origin: 0 0; }
+.og-node { position: absolute; }
+.og-btn { cursor: pointer; }
+.og-sprite img { -webkit-user-drag: none; pointer-events: none; }
+img { -webkit-user-drag: none; }
+input[type=range] { outline: none; }
+#btn-reset { position: fixed; right: 6px; top: 6px; z-index: 999; font-size: 11px; line-height: 1; padding: 4px 7px; color: #fff8; background: #0006; border: 1px solid #fff3; border-radius: 4px; cursor: pointer; }
+#btn-reset:hover { color: #fff; border-color: #fff8; }

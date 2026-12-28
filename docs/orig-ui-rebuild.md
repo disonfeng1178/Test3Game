@@ -1,0 +1,93 @@
+# 原版 UI 复刻方案（Cocos prefab → DOM）
+
+目标：不用自绘 UI，直接把原版 APK 里的 Cocos Creator prefab、贴图、文本摆回 750×1334 舞台，用原版视觉 + 我们的规则引擎（`engine.js`）驱动。
+
+## 1. 资源从哪来
+
+原版 APK `assets/res/`：
+
+- `raw-assets/resources/textures/{ui,icon,devil,differ}/*.png`（279 张，`art/` 是它们的拷贝）
+- `raw-internal/image/default_*.png`（引擎默认图，`art/internal/`）
+- `import/xx/<pack>.json`：每个文件是一组子资源（SpriteFrame / 嵌套的 `[cc.Prefab, ...nodes]`）
+- `assets/src/out_settings/encrypt.js`（`window._CCSettings`，拷贝在 `tools/source/ccsettings.json`）：
+  - `uuids[i]` 资源 uuid 表；`rawAssets.assets[i] = [路径, 类型]`（类型 4=prefab，5=贴图）
+  - `packedAssets[<pack>] = [uuid 下标...]`，与对应 import 文件顶层子资源**顺序一一对应**（SpriteFrame 的 uuid 就是它 `content.name` 对应 png 的 uuid）
+
+`tools/prefab_export.mjs` 做上述映射，导出 `ui-prefabs.js`：
+`window.ORIG_FRAMES`（uuid → `{name, rect, offset, originalSize, capInsets, png, pngSize}`）与 `window.ORIG_PREFABS`（名字 → 归一化节点树，字段见 exporter）。
+
+```bash
+node tools/prefab_export.mjs --res <extracted/assets/res> --settings tools/source/ccsettings.json \
+  --names VHall,WLinggen,... --out . --art art
+node tools/prefab_dump.mjs WLinggen [maxDepth] [子路径]   # 看节点树
+node tools/prefab_list.mjs WGongfa                        # 只列带文字/按钮的节点
+```
+
+## 2. prefab JSON 的坑（已处理）
+
+- **省略零值**：`_position`: `{y:-92}` → x=0；`_anchorPoint` 整个字段缺失才是默认 (0.5,0.5)，存在但缺 x 时 x=0；`_color` 缺分量=0（`{__type__:"cc.Color"}` 是黑色），a 默认 255；节点级 `_opacity` 缺省 255、`_scaleX/_scaleY` 缺省 1、`_active` 缺省 true。
+- **坐标**：子节点坐标相对**父节点锚点**（不是父节点左下角）。DOM：`left = parent.ax*parent.w + x - ax*w`，`bottom = parent.ay*parent.h + y - ay*h`（用 CSS bottom 免翻转 y 轴）。根节点放在舞台 (375,667)（即 750×1334 正中），世界结点 `.og-stage` 由 JS `fitStage()` 等比缩放居中。
+- **九宫格**：`capInsets` 顺序是 `[left, top, right, bottom]`（见 jsb_polyfill `_deserialize`），用 CSS `border-image`。
+- **缺图帧**：`default_btn_*` / `default_sprite_splash` 来自 raw-internal；`8855/VlrRKd6H0MSRnFxAU`（VHall node_time 背景）原包就没有可读 png，直接跳过。
+- **文字溢出**：原版 Label/RichText 默认不裁剪；只有 `_N$overflow` 为 1/2 时才 `overflow:hidden`。富文本内容由内部拼接，`richToHtml` 直接转换 `<color=#xxxxxx>`、`<u>`，不再二次转义。
+- **动态节点**：列表卡片用 prefab 自带的模板节点（如 VHall `node_clone_select`、WGongfa `node_clone_sy`、`node_rh/lay_value/node_clone_rh`）`cloneNode(true)` 后手工定位；`cloneNode` 不会带走 JS 扩展属性，所以取 span 一律 `spanOf(vis) = vis._textSpan || vis.querySelector('span')`。
+
+## 3. 运行时结构
+
+| 文件 | 作用 |
+|---|---|
+| `ui-prefabs.js` | 导出的 prefab + SpriteFrame 数据（生成物） |
+| `orig-render.js` | `OrigUI.render(name, opts)` → DOM 句柄 `{root, stage, outer, find(p), byName, on(p, fn), setText, show, hide, clone, fit, fitStage}`。`find(p)` 支持原版 `╱` 及"路径后缀"匹配（`node_top/node_xiuwei/New Label` 即可）。所有层 `pointer-events:none`，只有 `on()` 绑定的节点设为 `auto` |
+| `orig-game.js` | 游戏胶水：图层栈 `L`（`addLayer/removeLayer/fit`）、存档 `localStorage['xxrs_orig_v1']`（与 engine 的 `S` 同构，`modOn:false`）、创建流程、VHall、行动流、弹窗（`msg`/`choice` 复用 PActRes）、`WINS` 窗口注册表 |
+| `orig.css` | 只负责全屏舞台与重置按钮 |
+| `orig-preview.html?p=PrefabName` | 单独渲染任意 prefab 的调试页（`tools/shot.mjs` 可截图） |
+| `tools/og_flow.mjs` | 无头 Chrome 交互自检：创建 → VHall → 练功房 → 藏经阁 → 信息/破境 → 功法修炼，逐步截图 |
+
+### VHall 关键节点（原版 VHall.js/MHall.js 对应）
+
+- 顶栏：`node_top/node_time/label_year|label_month`（年=ceil(月/12)，月=月%12 或 12）、`node_xiuwei|node_lingshi|node_xianyu/New Label`（`showVal` 复刻 MPData.getShowValue 的 万/亿/兆/京/垓）、`node_state/New RichText`（`名字[境界]`，原 prefab 的红色底 sprite 被隐藏）、`node_power/lay_power/New Label` + `btn_hurt`、`node_lucky/New Label`。
+- 行动卡片：内容容器 `node_top/node_action_select/New ScrollView/view/content`，模板 `node_clone_select`；列表 = `[nextAct] + actList`（锁定卡显示 `node_lock/label_lock='N个月后解锁'`）。点击顺序复刻 VHall.js：forms {5,6,8..19} 直接执行；`days_add==0` → `node_use_days2`（固定天数确认：`label_title`、`lay_des/label_cur/label_cur='每次耗时N天'`、`lay_des/label_des/label_des` 提示语来自 MText.getJinruTishi）；否则 `node_use_days`（滑杆选 1..剩余天数，`label_cur='本次进入/修炼/采药N天'`，`ixnx` 取消，`btn_confirm` 开始）。`New Slider` 里注入真实 `<input type=range>`。
+- 本月记事：`node_dialog/New ScrollView/view/content`，模板是根级 `richText_clone`（不是 node_dialog_clone——后者只有 Layout 组件），显示最后 2 条。
+- 底部按钮 `node_down/lay_btn/btn_xx|gf|ls|jw|zm|lq|dy|cwj|xy|bz|tf`：信息→WXinxi、功法→WGongfa、交往→提示未复刻、宗门→WZongmen、灵兽→WLingshou、灵器→WLingqi、丹药→WDanyao、储物→WChuwj、下月 `btn_xy`（有剩余天数弹 WXiayue，否则直接结算）、评价 `btn_bz` 与突发事件 `btn_tf` 未复刻（tf 隐藏）。
+
+### 已接入的原版窗口
+
+- `WLinggen`（10 形态开关 clone 自 `node_up/item_mod`，5 品阶用 `node_select_page` 自带 5 个 item_mod；锁定条件 `num > pjnum(=0)`；`btn_video` 重生点+20；`btn_next` → `WShenfen`）
+- `WShenfen`（`node_select` 自带 3 张 `node_clone` 卡：照片 `art/icon/<photo>rr.png`、名字/战力/气运/月俸/简介/消耗；`node_up/label_reborn` 显示当前重生点；`btn_rand`/`btn_next`）
+- `VHall`（见上）
+- `PActRes`（`msg`/`choice` 通用弹窗：标题 `New Label`、正文 `richText_clone` 改为居中多行、`btn_exit`/`btn_vedio` 可改字，`btn_vedio` 在练功房结果里做"广告 x3修为"）
+- `WXiayue`（进入下月确认）、`WXinxi`（信息全部字段 + 破境入口）、`WXinxi1`（破境界面：当前/下一境界、上限变化、消耗修为、成功率、破境丹按钮 `node_rate/btn_pj`、`btn_confirm` → `WXinxi3` 成功 / `WXinxi4` 失败；成功后 `btn_over` 回 VHall）、`WGongfa`（已修炼/未修炼两列表用 `node_clone_sy` 克隆：`label_name`(富文本)/`label_pin`/`label_lv`/`label_power`/`lay_xiuwei/label_xiuwei`/`btn_xiulian`(修炼/升层)+`node_red`/`spr_max`/`label_max`；融合页用 `node_rh/lay_value/node_clone_rh` 模板；`btn_yiwang`(遗忘) 隐藏）
+
+### 尚未接入（点击会提示，用原版 PActRes 弹窗显示）
+
+`WLingshou`（灵兽，结构同 WGongfa：`node_sy/node_wsy/node_rh` + `node_clone_sy` + label_fit）、`WLingqi`（灵器，同构）、`WDanyao`（丹药）、`WChuwj`（储物戒多页签：宝物/神器/异火/灵源/灵草/铸材/兽核/功法/灵兽/灵器/丹药）、`WZongmen`（宗门职位/贡献/月俸/晋升 `node_mid/btn_js` + 宗门活动列表 `node_clone`）、`WHurt`（受伤说明）。另外 `WXinxi2`（破境丹选择枚数）暂用每次 +1 枚直接服用来替代。
+
+行动结果目前统一用 `PActRes` 文本弹窗；原版各行动专属窗口（`WLiangf`、`WCangjg`、`WLocal`、`WCaiyao`、`WLiandf1/WLiandf`、`WDuanzaofan1/WDuanzaofan`、`WZongmenrenwu1/WZongmenrenwu`、`WLiandf1` 模式选择等）已导出在 `ui-prefabs.js` 里，可按同样方式接线，把 `execAction` 里的结果弹窗替换成对应窗口。
+
+## 4. 与引擎（engine.js）的对应
+
+- 忠实模式：`confirmCandidate(S, cand, {linggen, modOn:false})`；不显示任何"悟道/改造"入口。
+- 行动入口 `execAction(a, days)`：`E.startAction`（forms 1,2,4,5,6,8；3 用 `startAction` 拿遭遇 + `E.exploreResolve(S,'catch'|'kill')` 走 `choice` 两按钮）。炼丹/炼器/宗门任务原版会先进各自的参数窗口，目前直接按默认参数（随机取灵草 / 1 级灵器 / 自动勾选放得下的宗门任务）执行。
+- `E.nextMonth(S)` 前把旧 `S.dialog` 取出，结算后合并 `第N月结算` 弹窗内容。
+- 体力/天数等全部取自 `engine.js`，UI 不重复实现规则。
+
+
+## 5. 文案/布局自检（第二轮补充）
+
+用户反馈"文案超出范围"后补上的系统能力，全部在 `orig-render.js` / `orig-game.js` / `tools/og_audit.mjs`：
+
+1. **cc.Label 溢出模式**（原版 `_N$overflow` 字段）：
+   - 缺省/0 NONE：不换行；按对齐方式在节点盒内定位；文字超过盒宽时由 fitShrink 等比缩字号（原版是节点随文字自动变大，视觉结果等价且不会越出盒子）。
+   - 1 CLAMP：盒内换行并裁剪（`white-space: pre-wrap; overflow: hidden`）。
+   - 2 SHRINK：单行 + fitShrink 缩字号到盒内。
+   - 3 RESIZE_HEIGHT：盒宽内换行、高度自适应；按 `anchorY` 决定向上/向下/居中生长。
+   - 缺省字号：`_fontSize` 缺省时按原版 `Label._fontSize = 40` 处理（如"请选择灵根/请选择身份/继续游戏"等标题字）。
+2. **RichText**：`maxWidth>0` 才换行（定宽 = maxWidth，文本超宽也不会越界）；`maxWidth` 缺省不换行，按 `align` 贴左/居中/贴右于节点盒；无 maxWidth 的富文本同样参与 fitShrink 缩字。
+3. **cc.Layout 布局**（`orig-render.js` 的 `applyLayouts/layoutEl`）：HORIZONTAL(1)/VERTICAL(2)/GRID(3)，padding/spacing/cellSize；`_resize===1` 时容器按内容缩小并保持锚点（`el._base` 存原始 left/bottom/w/h，可重复计算）。`data-manual="1"` 的容器（VHall 卡片/记事、WGongfa 列表/融合格）由游戏代码自己定位，布局器跳过。
+4. **fitShrink**：遍历舞台内全部可见 `.og-label/.og-richtext`；按 Range 量取**该行文字并集宽度**（同一行被多个 `<span>` 分段时取 min-left/max-right），用 `rect.width/offsetWidth` 折算祖先缩放（克隆卡片在缩放 0.56 的模板内也能量准）；与节点盒宽比较，超宽则按比例缩小 `font-size/line-height`（最多 5 轮，最低 6px）。每次调用先回到 `data-fs/data-lh` 基准，可重复调用。触发时机：`addLayer`、`setLabel/setRich`（rAF 合并）、`h.setText`（`OrigUI.onTextChange` 钩子）、窗口 resize。
+5. **模板节点**：VHall 的 `richText_clone`、`node_clone_select` 等模板在接线时隐藏，避免越出舞台。
+6. **自检脚本 `tools/og_audit.mjs`**：无头 Chrome 走 20 个画面状态（灵根、命格、大厅、消息弹窗、练功房天数弹窗/结果、藏经阁确认/结果、信息、破境、功法三页签、融合选中、下月确认、月结、未接入提示），每步调用注入页面的 `__audit()`：
+   - 对每个可见文字（Range 的每一行矩形）检查是否越出 **所在 og-node 盒子**（左右 > 2px）或**舞台边界**（> 2px）；
+   - 顶层若有全屏 `node_mask` 弹窗则只审该层；输出 `[STAGE/NODE-left/NODE-right, 像素] 层/路径/文本`；
+   - 结果写入 `<截图目录>/audit-report.json`，有违规时退出码 2。
+   - 当前基线：**20 个状态，0 违规，0 JS 异常**。以后接入新窗口（灵兽/灵器/丹药/储物/宗门）时把对应点击步骤加进 `og_audit.mjs` 一起查。

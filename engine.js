@@ -1,0 +1,880 @@
+/* 修仙模拟器复刻 —— 纯逻辑引擎（无 DOM 依赖，可在 Node 中测试）
+ * 规则按原版反编译代码 1:1 移植；带 S.mod 的分支是「改造模式」新增内容。
+ */
+(function (root) {
+  'use strict';
+  var D = root.GAME_DATA;
+  if (!D) throw new Error('GAME_DATA missing: load data.js before engine.js');
+
+  var BODY = {};
+  D.bodies.forEach(function (b) { BODY[b.id] = b; });
+
+  var U = {
+    rnd: function (a, b) { if (b === undefined) { b = a; a = 1; } return a + Math.floor(Math.random() * (b - a + 1)); },
+    pick: function (arr) { return arr[Math.floor(Math.random() * arr.length)]; },
+    shuffle: function (arr) { var a = arr.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; },
+    clone: function (o) { return JSON.parse(JSON.stringify(o)); },
+    clamp: function (v, a, b) { return Math.max(a, Math.min(b, v)); }
+  };
+
+  function bodyOf(S) { return BODY[S.base.linggen]; }
+  function stRow(S) { return D.states[S.base.state - 1]; }
+  function zmRow(S, id) { return D.zmPos[id - 1]; }
+  function gongUpRow(id, lv) { return D.gongUp[id] && D.gongUp[id][lv - 1]; }
+  function shouUpRow(id, lv) { return D.shouUp[id] && D.shouUp[id][lv - 1]; }
+  function lingqUpRow(id, lv) { return D.lingqUp[id] && D.lingqUp[id][lv - 1]; }
+  function danyInfo(id) { for (var i = 0; i < D.dany.length; i++) if (D.dany[i].id === id) return D.dany[i]; return null; }
+  function lingyInfo(id) { for (var i = 0; i < D.lingy.length; i++) if (D.lingy[i].id === id) return D.lingy[i]; return null; }
+  function needCost(need) { // data.js 已把 need 解析成数字（值为所需数量）；兼容 "type|value" 字符串
+    if (need === 0 || need === '0' || need == null) return null;
+    if (typeof need === 'number') return { value: need };
+    var p = String(need).split('|').map(Number);
+    if (p.length < 2 || !isFinite(p[1])) return { value: p[0] };
+    return { type: p[0], value: p[1] };
+  }
+  function payNeed(S, need) {
+    var c = needCost(need);
+    if (!c) return true;
+    if (c.type === 2) { if (S.base.lingshi < c.value) return false; S.base.lingshi -= c.value; return true; }
+    if (c.type === 1) { if (S.base.xiuwei < c.value) return false; S.base.xiuwei -= c.value; return true; }
+    return false;
+  }
+
+  function newState() {
+    return {
+      v: 1,
+      base: {
+        linggen: 0, mz: '', sex: 1, power: 10, lucky: 10, zongming: '', zhiwei: 1, salary: 0,
+        xiuwei: 0, state: 1, xianyu: 0, lingshi: 0, xiuweiRadio: 300, revivePoint: 20, reviveTv: 20,
+        gameTime: 1, isInit: 0, pjnum: 0, devote: 0, desc: '', pjAdd: 0, zmlv: 1, playCount: 0,
+        useDy: 0, photo: 0, bpower: 0, cysalary: 0, guideId: 1000
+      },
+      zm: { zmmz: '', zmid: 1, zmlv: 1, role: {} },
+      gf: { list: [], first: false, power: 0 },
+      ls: { list: [], power: 0, point: 0, add: 0 },
+      lq: { list: [], power: 0 },
+      yh: { list: [], power: 0 },
+      sq: {}, bw: {}, ly: {}, lc: {}, zc: {}, lh: {}, dy: {},
+      radio: [0, 0, 0, 0, 0, 0, 0, 0],
+      seq: 0,
+      actInfo: { totalDays: 30, actList: [], useList: [], nextAct: null, pending: null },
+      hurtInfo: { state: 0, rate: 0, day: 0 },
+      dialog: [],
+      mod: { on: true, points: 0, wd: { xiuwei: 0, lucky: 0, break: 0, power: 0 }, wuji: false }
+    };
+  }
+
+  /* ---------------- 角色创建 ---------------- */
+  function rollCandidates(S, n) {
+    n = n || 3;
+    var out = [];
+    var sexes = [1, 2, U.rnd(1, 2)];
+    sexes = U.shuffle(sexes).slice(0, n);
+    for (var i = 0; i < n; i++) {
+      var sex = sexes[i];
+      var names = D.mz[sex]; var nm = U.pick(names);
+      var sf = U.pick(D.shenfen.filter(function (r) { return r.xb === sex; }));
+      var pow = U.rnd(sf.power1, sf.power2), luck = U.rnd(sf.lucky1, sf.lucky2);
+      var sect = U.pick(D.zmmz);
+      var row1 = D.zmPos[0];
+      out.push({
+        sex: sex, mz: nm[0] + nm[1], shenfenId: sf.id, shenfenDesc: sf.des,
+        power: pow, lucky: luck, sect: sect[0] + sect[1], photo: U.pick(D.photos[sex]),
+        zhiwei: 1, salary: U.rnd(row1.salary1, row1.salary2)
+      });
+    }
+    return out;
+  }
+
+  function confirmCandidate(S, cand, opts) {
+    S.base.linggen = opts.linggen;
+    S.base.sex = cand.sex; S.base.mz = cand.mz; S.base.zongming = cand.sect;
+    S.base.power = cand.power; S.base.lucky = cand.lucky; S.base.desc = cand.shenfenDesc;
+    S.base.photo = cand.photo; S.base.zhiwei = cand.zhiwei; S.base.salary = cand.salary;
+    S.base.isInit = 1; S.base.gameTime = 1; S.base.state = 1; S.base.xiuwei = 0; S.base.lingshi = 0;
+    S.base.xiuweiRadio = 300; S.base.pjAdd = 0; S.base.devote = 0; S.base.pjnum = 0;
+    S.zm.zmmz = cand.sect; S.zm.zmid = 1; S.zm.zmlv = 1; S.zm.role = {};
+    S.gf.first = false;
+    S.mod.on = opts.modOn !== false;
+    S.mod.points = S.mod.on ? 1 : 0;
+    S.mod.wd = { xiuwei: 0, lucky: 0, break: 0, power: 0 };
+    S.mod.wuji = S.mod.on; // 改造特权：无极灵根，可直接选择全部 10 种灵根形态
+    recalc(S);
+    rollActions(S);
+    return S;
+  }
+
+  /* ---------------- 数值重算 ---------------- */
+  function recalc(S) {
+    var b = bodyOf(S);
+    var radio = [0, 0, 0, 0, 0, 0, 0, 0];
+    for (var id in S.bw) {
+      var t = S.bw[id]; var up = D.baowUp[id]; if (!up || !up[t.lv - 1]) continue;
+      radio[D.baow[id].type - 1] += up[t.lv - 1].value;
+    }
+    S.radio = radio;
+
+    var gp = 0;
+    S.gf.list.forEach(function (g) { if (g.use === 1) { var r = gongUpRow(g.id, g.lv); if (r) gp += r.power; } });
+    S.gf.power = Math.floor(gp * b.gongfa_ratio / 100);
+
+    var sp = 0, counts = [0, 0, 0, 0, 0, 0];
+    S.ls.list.forEach(function (t) { if (t.use === 1) { var r = shouUpRow(t.id, t.lv); if (r) sp += r.power; counts[D.shou[t.id].type]++; } });
+    var rows = D.shouFit[S.base.linggen] || [];
+    var best = {}, k;
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i], ok = true;
+      for (var d = 1; d <= 5; d++) { if (counts[d] < r[d]) { ok = false; break; } }
+      if (ok && (!best[r[0]] || r[6] > best[r[0]])) best[r[0]] = r[6];
+    }
+    var point = 0; for (k in best) point += best[k];
+    var add = 0;
+    for (var j = 0; j < D.shouFitAdd.length; j++) {
+      var fa = D.shouFitAdd[j];
+      if (point >= fa[0] && point <= fa[1]) { add = fa[2]; break; }
+    }
+    S.ls.point = point; S.ls.add = add;
+    S.ls.power = Math.floor(sp * (1 + add / 100));
+
+    var qp = 0;
+    S.lq.list.forEach(function (t) { if (t.use === 1) { var r = lingqUpRow(t.id, t.lv); if (r) qp += r.power; } });
+    S.lq.power = qp;
+
+    var yp = 0;
+    S.yh.list.forEach(function (yid) { var y = D.yih[yid]; if (y) yp += y.power; });
+    S.yh.power = yp;
+
+    var sqp = 0;
+    for (var sid in S.sq) { var up2 = D.shenqUp[sid]; var lv = S.sq[sid].lv; if (up2 && up2[lv - 1]) sqp += up2[lv - 1].power; }
+    S.sq.power = sqp;
+    return S;
+  }
+
+  function power(S) {
+    var st = S.base.state, i, sum = 0;
+    for (i = 0; i < st; i++) sum += D.states[i].power;
+    var r = S.radio || [0, 0, 0, 0, 0, 0, 0, 0];
+    var total = sum + S.base.power
+      + Math.floor(S.gf.power * (1 + r[1] / 100))
+      + Math.floor(S.ls.power * (1 + r[2] / 100))
+      + Math.floor(S.lq.power * (1 + r[3] / 100))
+      + Math.floor(S.yh.power) + Math.floor(S.sq.power);
+    if (S.hurtInfo.state > 0) total = Math.floor(total * [0.7, 0.5, 0.3][S.hurtInfo.state - 1]);
+    if (S.mod.on && S.mod.wd.power > 0) total = Math.floor(total * (1 + 0.05 * S.mod.wd.power));
+    return total;
+  }
+
+  function luckyRate(S, type) {
+    var rows = D.lucky[type] || [];
+    for (var i = 0; i < rows.length; i++) {
+      if (S.base.lucky >= rows[i][0] && S.base.lucky <= rows[i][1]) return rows[i][2] / 100;
+    }
+    return 0;
+  }
+
+  /* ---------------- 月循环 / 行动池 ---------------- */
+  function rollActions(S) {
+    var b = S.base, ai = S.actInfo;
+    ai.useList = []; ai.pending = null; ai.totalDays = 30;
+    var picked = [], locked = null;
+    for (var l = 0; l <= b.zmlv; l++) {
+      var rows = D.actions.filter(function (a) { return a.zm_level === l; });
+      var byForm = {}, f;
+      for (var i = 0; i < rows.length; i++) {
+        var a = rows[i];
+        if (a.open_m1 < b.gameTime && (a.open_m2 === 999999 || a.open_m2 > b.gameTime)) {
+          if (a.cd_m > 1 && (b.gameTime - 1 - a.open_m1) % a.cd_m !== 0) continue;
+          if (a.form === 12) continue; // 擂台战需要 NPC 角色，复刻未包含
+          (byForm[a.form] = byForm[a.form] || []).push(a);
+        } else if (a.open_m2 > b.gameTime) {
+          if (!locked || a.open_m1 < locked.open_m1) locked = a;
+        }
+      }
+      for (f in byForm) picked.push(U.pick(byForm[f]));
+    }
+    picked.sort(function (x, y) { return x.order - y.order; });
+    ai.actList = picked.map(function (a) { return a.id; });
+    ai.actions = picked;
+    ai.nextAct = locked ? { id: locked.id, name: locked.name, months: locked.open_m1 + 1 - b.gameTime } : null;
+    return ai;
+  }
+
+  function pushDialog(S, o) { S.dialog.push(o); if (S.dialog.length > 60) S.dialog.shift(); }
+
+  function endAct(S, days) {
+    var ai = S.actInfo;
+    ai.totalDays -= days;
+    ai.pending = null;
+    var cur = ai.curAction;
+    if (cur && cur.only_m === 1) ai.actList = ai.actList.filter(function (id) { return id !== cur.id; });
+    ai.curAction = null;
+    ai.justEnded = true;
+  }
+
+  function nextMonth(S) {
+    var b = S.base;
+    b.gameTime++;
+    S.actInfo.actList = []; S.actInfo.useList = []; S.actInfo.pending = null; S.actInfo.curAction = null;
+    recalc(S);
+    var salary = b.salary + b.cysalary;
+    b.lingshi += salary;
+    pushDialog(S, { key: 100, val: salary });
+    var xw = Math.floor(100 * (S.radio[6] / 100));
+    var ls = Math.floor(100 * (S.radio[7] / 100));
+    if (xw > 0) b.xiuwei += xw;
+    if (ls > 0) b.lingshi += ls;
+    if (xw > 0 || ls > 0) pushDialog(S, { key: 201, xiuwei: xw, lingshi: ls });
+    if (S.hurtInfo.state > 0) { S.hurtInfo.day--; if (S.hurtInfo.day <= 0) { S.hurtInfo.state = 0; S.hurtInfo.rate = 0; S.hurtInfo.day = 0; } }
+    rollActions(S);
+    return S;
+  }
+
+  /* ---------------- 通用掉落 ---------------- */
+  function addGong(S, id) {
+    var it = { sid: ++S.seq, id: id, lv: 0, use: 0 };
+    S.gf.list.push(it); return it;
+  }
+  function addLs(S, id) {
+    var it = { sid: ++S.seq, id: id, lv: 1, use: 0 };
+    S.ls.list.push(it); return it;
+  }
+  function addLq(S, id) {
+    var it = { sid: ++S.seq, id: id, lv: 1, use: 0 };
+    S.lq.list.push(it); return it;
+  }
+  function addCl(S, kind, id, num) {
+    var bag = S[kind]; if (!bag[id]) bag[id] = { id: id, num: 0 };
+    bag[id].num += num; return bag[id];
+  }
+  function addDy(S, id, num) {
+    if (!S.dy[id]) S.dy[id] = { id: id, num: 0 };
+    S.dy[id].num += num; return S.dy[id];
+  }
+  function redCl(S, kind, list) {
+    var bag = S[kind];
+    list.forEach(function (it) { if (bag[it.id]) { bag[it.id].num -= it.num; if (bag[it.id].num <= 0) delete bag[it.id]; } });
+  }
+
+  function drawGongId(S, kind, pin) {
+    var pool = D.gongPool[kind + '_' + pin] || [];
+    if (!S.gf.first) {
+      S.gf.first = true;
+      var body = bodyOf(S);
+      pool = pool.filter(function (id) { return body.type.indexOf(D.gong[id].type) >= 0; });
+    }
+    return U.pick(pool);
+  }
+
+  /* ---------------- 1 藏经阁 ---------------- */
+  function doCangjg(S, a) {
+    var st = S.base.state, rows = null, k;
+    for (k in D.cangjg) {
+      var p = k.split('_').map(Number);
+      if (st >= p[0] && st <= p[1]) { rows = D.cangjg[k]; break; }
+    }
+    if (!rows) return { ok: false, msg: '藏经阁无可用层数' };
+    var o = U.rnd(1, rows.maxRate);
+    var row = rows.list.filter(function (r) { return o >= r.rate1 && o <= r.rate2; })[0] || rows.list[rows.list.length - 1];
+    var gid = drawGongId(S, row.award[1], row.award[2]);
+    var item = addGong(S, gid);
+    var g = D.gong[gid];
+    var body = bodyOf(S);
+    pushDialog(S, { key: 11, name: g.name });
+    endAct(S, a.days);
+    return { ok: true, kind: 'cangjg', days: a.days, lines: row.des, gongId: gid, gong: g, item: item, match: body.type.indexOf(g.type) >= 0 };
+  }
+
+  /* ---------------- 2 练功房 ---------------- */
+  function doLiangf(S, a, days, opts) {
+    opts = opts || {};
+    if (!(days >= 1 && days <= S.actInfo.totalDays)) return { ok: false, msg: '天数不合法' };
+    var buffs = D.liangfBuff[days]; if (!buffs) return { ok: false, msg: '天数不合法' };
+    var k = U.rnd(1, 3);
+    var chosen = U.shuffle(buffs).slice(0, k);
+    var i = 0, picked = [];
+    chosen.forEach(function (b) { var n = U.rnd(b[1], b[2]); i += b[3] * n; picked.push({ name: b[0], mark: b[3], num: n }); });
+    var effs = D.liangfEffect[S.base.state + '_' + days];
+    var eff = effs.filter(function (e) { return i >= e[0] && i <= e[1]; })[0] || effs[effs.length - 1];
+    var base = eff[2] * S.base.xiuweiRadio / 100;
+    var rwd = Math.floor(base * (1 + S.radio[0] / 100));
+    if (S.mod.on && S.mod.wd.xiuwei > 0) rwd = Math.floor(rwd * (1 + 0.10 * S.mod.wd.xiuwei));
+    var mul = 1;
+    if (opts.video && S.base.gameTime >= 6) { mul = 3; rwd = rwd * mul; }
+    S.base.xiuwei += rwd;
+    pushDialog(S, { key: 1, days: days, val: rwd });
+    endAct(S, days);
+    return { ok: true, kind: 'liangf', days: days, buffs: picked, total: i, desc: eff[3], grade: eff[4], effXiuwei: eff[2], rwd: rwd, mul: mul };
+  }
+
+  /* ---------------- 3 地点探索 ---------------- */
+  function exploreStart(S, a, days) {
+    if (!(days >= 1 && days <= S.actInfo.totalDays)) return { ok: false, msg: '天数不合法' };
+    var rows = D.localFind[a.target]; if (!rows || !rows[days - 1]) return { ok: false, msg: '地点数据缺失' };
+    var n = rows[days - 1];
+    var local = D.locals.filter(function (l) { return l.id === a.target; })[0];
+    var r = Math.random() * 10000, pin = 0;
+    for (var s = 4; s >= 1; s--) if (r <= n.rates[s - 1]) { pin = s; break; }
+    if (!pin) {
+      S.actInfo.curAction = a;
+      endAct(S, days);
+      return { ok: true, found: false, kind: 'explore', days: days, local: local, lines: n.des2, actionId: a.id };
+    }
+    var sid = U.pick(D.shouPool[n.kind + '_' + pin]);
+    var sh = D.shou[sid];
+    var p = power(S) / D.shouUp[sid][0].power * 100;
+    function pk(w) { var row = (D.shouPk[w + '_' + n.kind + '_' + pin] || []).filter(function (x) { return p >= x.multiple1 && p <= x.multiple2; })[0]; return row ? row.rate : 0; }
+    var enc = {
+      found: true, days: days, local: local, lines: n.des1, shouId: sid, shou: sh, powerRatio: p,
+      catchRate: pk(1), killRate: pk(2), kind: n.kind, pin: pin
+    };
+    S.actInfo.pending = { actionId: a.id, enc: enc };
+    return Object.assign({ ok: true, kind: 'explore', actionId: a.id }, enc);
+  }
+
+  function exploreResolve(S, choice) {
+    var pend = S.actInfo.pending; if (!pend) return { ok: false, msg: '没有待处理的探索' };
+    var enc = pend.enc, a = D.actions.filter(function (x) { return x.id === pend.actionId; })[0] || { id: pend.actionId };
+    var res = { ok: true, kind: 'explore-result', choice: choice, days: enc.days, shouId: enc.shouId, shou: enc.shou };
+    if (choice === 'catch') {
+      var okc = Math.random() < enc.catchRate / 10000 + luckyRate(S, 1);
+      res.success = okc;
+      if (okc) { res.item = addLs(S, enc.shouId); }
+    } else if (choice === 'kill') {
+      var okk = Math.random() < enc.killRate / 10000 + luckyRate(S, 2);
+      res.success = okk;
+      if (okk) {
+        var aw = enc.shou.award; // [4, fallback, shouheId, pct]
+        if (100 * Math.random() < aw[3]) { addCl(S, 'lh', aw[2], 1); res.lhId = aw[2]; res.lh = D.shouhe[aw[2]]; }
+      } else {
+        var rr = Math.random(), e = 0;
+        if (rr < 0.1) e = 3; else if (rr < 0.3) e = 2; else if (rr > 0.8) e = 1;
+        if (e > 0) { S.hurtInfo.state = e; S.hurtInfo.day = [1, 2, 4][e - 1]; S.hurtInfo.rate = [0.3, 0.5, 0.7][e - 1]; res.hurt = e; }
+      }
+    }
+    S.actInfo.curAction = a;
+    endAct(S, enc.days);
+    recalc(S);
+    return res;
+  }
+
+  /* ---------------- 4 采药 ---------------- */
+  function doCaiyao(S, a, days) {
+    if (!(days >= 1 && days <= S.actInfo.totalDays)) return { ok: false, msg: '天数不合法' };
+    var st = S.base.state;
+    var r = U.rnd(1, 10000);
+    var row = D.caiy.filter(function (c) { return st >= c.state1 && st <= c.state2 && r >= c.rate1 && r <= c.rate2; })[0];
+    if (!row) return { ok: false, msg: '采药表数据缺失' };
+    var c = U.rnd(1, 4), gains = [], texts = [];
+    var des = U.pick(row.des);
+    for (var i = 0; i < c; i++) {
+      var d = U.rnd(1, days);
+      var n = U.rnd(1, 10000);
+      var cd = (D.caiyDays[days] || []).filter(function (x) { return n >= x[1] && n <= x[2]; })[0];
+      var num = cd ? cd[0] : 1;
+      var lcId;
+      if (row.award.length > 2) lcId = U.pick(D.lingcPool[row.award[1] + '_' + row.award[2]]);
+      else lcId = row.award[1];
+      addCl(S, 'lc', lcId, num);
+      gains.push({ id: lcId, num: num, day: d });
+    }
+    // 合并同名显示
+    var merged = {};
+    gains.forEach(function (g) { merged[g.id] = (merged[g.id] || 0) + g.num; });
+    var list = Object.keys(merged).map(function (id) { return { id: Number(id), name: D.lingc[id].name, num: merged[id], type: D.lingc[id].type }; });
+    var text = des.replace('[x%]', '【' + list[0].name + '】').replace('y%', list[0].num + '');
+    pushDialog(S, { key: 12, days: days, val: list });
+    endAct(S, days);
+    return { ok: true, kind: 'caiyao', days: days, text: text, list: list };
+  }
+
+  /* ---------------- 5 炼丹 ---------------- */
+  function lcBagSorted(S) {
+    var ids = Object.keys(S.lc).map(Number);
+    ids.sort(function (x, y) {
+      var a = D.lingc[x], b = D.lingc[y];
+      if (a.mark !== b.mark) return a.mark - b.mark;
+      if (S.lc[x].num !== S.lc[y].num) return S.lc[x].num - S.lc[y].num;
+      return y - x;
+    });
+    return ids;
+  }
+  function getLcNeed(S, e) { // e: 1 random, 2 first(low), 3 last(high)
+    var a = lcBagSorted(S);
+    if (!a.length) return null;
+    var t = Math.min(100, a.length);
+    var d = { list: [], mark: 0, typeOrder: [1, 2, 3, 4, 5].map(function (ty) { return { type: ty, mark: 0 }; }) };
+    for (var i = 0; i < t && a.length > 0;) {
+      var n = 0;
+      if (e === 1) n = U.rnd(0, a.length - 1); else if (e === 2) n = 0; else n = a.length - 1;
+      var r = a[n], o = D.lingc[r], s = { id: r, num: 0 };
+      var over = S.lc[r].num + i - t;
+      if (over > 0) { i = t; s.num = S.lc[r].num - over; } else { i += S.lc[r].num; s.num = S.lc[r].num; }
+      d.list.push(s);
+      d.mark += s.num * o.mark;
+      d.typeOrder[o.type - 1].mark += s.num * o.mark;
+      a.splice(n, 1);
+    }
+    d.typeOrder.sort(function (x, y) { return x.mark === y.mark ? (Math.random() < 0.5 ? 1 : -1) : y.mark - x.mark; });
+    return d;
+  }
+
+  // 炼丹：返回 {out:[{id,num}], consumed:[{id,num}]}
+  function alchemyCalc(S, mode) {
+    var st = S.base.state;
+    var cands = D.dany.filter(function (d) { return st >= d.liand_state1 && st <= d.liand_state2; });
+    cands = U.shuffle(cands);
+    var n = getLcNeed(S, mode + 1);
+    if (!n || n.mark <= 0) return { out: [], consumed: [], mark: 0 };
+    var lists = [[], [], [], [], []], len = 0;
+    var r = 0, s = -1;
+    while (n.mark > 0 && cands.length) {
+      if (r > cands.length - 1) { r = 0; if (s < 0 || n.mark < s) { n.mark = 0; break; } }
+      var a = cands[r];
+      if (s < 0 || s > a.mark) s = a.mark;
+      if (n.mark >= a.mark) {
+        var L = lists[a.type - 1];
+        var t = L.filter(function (x) { return x.id === a.id; })[0];
+        if (t) t.num++; else { L.push({ id: a.id, num: 1, mark: a.mark, lv: a.lv, type: a.type }); len++; }
+        n.mark -= a.mark;
+      }
+      r++;
+    }
+    if (len === 0) return { out: [], consumed: n.list, mark: 0, mark0: n.mark };
+    var out = [];
+    if (len > 6) {
+      lists.forEach(function (L) { L.sort(function (x, y) { return y.lv - x.lv; }); });
+      out = lists[5].slice(0, 6).map(function (x) { return { id: x.id, num: x.num }; });
+      if (out.length <= 6) {
+        outer: for (var i = 0; i < n.typeOrder.length; i++) {
+          var m = n.typeOrder[i];
+          for (var j = 0; j < lists[m.type - 1].length; j++) {
+            var g = lists[m.type - 1][j];
+            if (m.type === g.type || g.type === 6) { out.push({ id: g.id, num: g.num }); if (out.length >= 6) break outer; }
+          }
+        }
+      }
+    } else {
+      lists.forEach(function (L) { L.forEach(function (x) { out.push({ id: x.id, num: x.num }); }); });
+    }
+    return { out: out, consumed: n.list, mark0: n.mark, inputMark: n.list.reduce(function (acc, it) { return acc + it.num * D.lingc[it.id].mark; }, 0) };
+  }
+
+  function doLiandf(S, a, days, mode) {
+    if (!(days >= 1 && days <= S.actInfo.totalDays)) return { ok: false, msg: '天数不合法' };
+    mode = mode || 0;
+    var res = alchemyCalc(S, mode);
+    if (!res.out.length) return { ok: false, kind: 'liandf', msg: '炼丹失败：灵材分数不足，未消耗任何灵材' };
+    res.out.forEach(function (o) { addDy(S, o.id, o.num); });
+    redCl(S, 'lc', res.consumed);
+    pushDialog(S, { key: 9, days: days, val: res.out });
+    endAct(S, days);
+    return {
+      ok: true, kind: 'liandf', days: days, out: res.out.map(function (o) { var d = danyInfo(o.id); return { id: o.id, num: o.num, name: d.name, grade: d.grade, form: d.form, lv: d.lv }; }),
+      consumed: res.consumed.map(function (c) { return { id: c.id, num: c.num, name: D.lingc[c.id].name }; })
+    };
+  }
+
+  /* ---------------- 6 炼器 ---------------- */
+  function zhucBagSorted(S, kind) {
+    var ids = Object.keys(S.zc).map(Number).filter(function (id) { return D.zhuc[id].kind === kind; });
+    ids.sort(function (x, y) {
+      var a = D.zhuc[x], b = D.zhuc[y];
+      if (a.mark !== b.mark) return a.mark - b.mark;
+      if (S.zc[x].num !== S.zc[y].num) return S.zc[x].num - S.zc[y].num;
+      return y - x;
+    });
+    return ids;
+  }
+  function forgingCalc(S, dzType, useLh) {
+    var cands = [];
+    Object.keys(D.lingqPool).forEach(function (k) { if (Number(k.split('_')[0]) === dzType) cands = cands.concat(D.lingqPool[k]); });
+    cands = cands.map(function (id) { return Object.assign({}, D.lingq[id], { id: id }); });
+    cands = U.shuffle(cands);
+    var sel = [];
+    zhucBagSorted(S, dzType).forEach(function (id) { sel.push({ id: id, num: S.zc[id].num, type: 13, kind: dzType }); });
+    if (useLh) Object.keys(S.lh).map(Number).filter(function (id) { return D.shouhe[id].kind === dzType; }).forEach(function (id) { sel.push({ id: id, num: S.lh[id].num, type: 4, kind: dzType }); });
+    var mark = 0, typeOrder = [1, 2, 3, 4, 5].map(function (ty) { return { type: ty, mark: 0 }; });
+    sel.forEach(function (s) {
+      var o = s.type === 4 ? D.shouhe[s.id] : D.zhuc[s.id];
+      var v = o.mark * s.num; mark += v;
+      if (s.type !== 4 && o.type) typeOrder[o.type - 1].mark += v;
+    });
+    typeOrder.sort(function (x, y) { return x.mark === y.mark ? (Math.random() < 0.5 ? 1 : -1) : y.mark - x.mark; });
+    if (mark <= 0) return { out: [], sel: sel, mark: 0 };
+    var lists = [[], [], [], [], []], len = 0;
+    var r = 0, s = -1;
+    while (mark > 0 && cands.length) {
+      if (r > cands.length - 1) { r = 0; if (s < 0 || mark < s) { mark = 0; break; } }
+      var a = cands[r];
+      if (s < 0 || s > a.mark) s = a.mark;
+      if (mark >= a.mark) { lists[a.type - 1].push({ id: a.id, num: 1, mark: a.mark, type: a.type, name: a.name, kind: a.kind, pin: a.pin, grade: a.grade }); len++; mark -= a.mark; }
+      r++;
+    }
+    if (len === 0) return { out: [], sel: sel, mark: 0 };
+    var out = [];
+    if (len > 6) {
+      lists.forEach(function (L) { L.sort(function (x, y) { return y.mark - x.mark; }); });
+      out = lists[5].slice(0, 6);
+      outer: for (var i = 0; i < typeOrder.length; i++) {
+        var m = typeOrder[i];
+        for (var j = 0; j < lists[m.type - 1].length; j++) {
+          var g = lists[m.type - 1][j];
+          if (m.type === g.type || g.type === 6) { out.push(g); if (out.length >= 6) break outer; }
+        }
+      }
+    } else {
+      lists.forEach(function (L) { L.forEach(function (x) { out.push(x); }); });
+    }
+    return { out: out, sel: sel, mark: mark };
+  }
+
+  function doDuanzao(S, a, days, opts) {
+    opts = opts || {};
+    if (!(days >= 1 && days <= S.actInfo.totalDays)) return { ok: false, msg: '天数不合法' };
+    var dzType = opts.dzType || 1;
+    var res = forgingCalc(S, dzType, !!opts.useLh);
+    if (!res.out.length) return { ok: false, kind: 'duanzao', msg: res.sel.length ? '锻造失败：铸材分数不足，未消耗任何材料' : '没有可用于炼器的铸材/兽核' };
+    var added = [];
+    res.out.forEach(function (o) { for (var i = 0; i < o.num; i++) addLq(S, o.id); added.push({ id: o.id, num: o.num, name: o.name, kind: o.kind, pin: o.pin, type: o.type }); });
+    var zcUsed = [], lhUsed = [];
+    res.sel.forEach(function (s) { (s.type === 4 ? lhUsed : zcUsed).push({ id: s.id, num: s.num }); });
+    redCl(S, 'zc', zcUsed); redCl(S, 'lh', lhUsed);
+    pushDialog(S, { key: 14, days: days, val: added });
+    endAct(S, days);
+    return { ok: true, kind: 'duanzao', days: days, out: added };
+  }
+
+  /* ---------------- 8 宗门任务 ---------------- */
+  function renwuOffer(S, a) {
+    var rows = (D.renw[S.zm.zmlv] || []).filter(function (r) { return r.days <= S.actInfo.totalDays; });
+    var k = rows.length >= 3 ? U.rnd(1, 3) : U.rnd(1, Math.max(1, rows.length));
+    var pool = U.shuffle(rows).slice(0, k);
+    S.actInfo.pending = { actionId: a.id, offer: pool };
+    return { ok: true, kind: 'renwu-offer', actionId: a.id, offer: pool };
+  }
+  function renwuResolve(S, ids) {
+    var pend = S.actInfo.pending; if (!pend || !pend.offer) return { ok: false, msg: '没有可处理的宗门任务' };
+    var sel = [];
+    pend.offer.forEach(function (r) { if (ids.indexOf(r.id) >= 0) sel.push(r); });
+    if (!sel.length) return { ok: false, msg: '请至少勾选一项任务' };
+    var total = sel.reduce(function (acc, r) { return acc + r.days; }, 0);
+    if (total > S.actInfo.totalDays) return { ok: false, msg: '本月剩余行动天数不足' };
+    var okN = 0, failN = 0, ls = 0, gx = 0, details = [];
+    sel.forEach(function (r) {
+      var success = !(100 * Math.random() < r.fail_rate);
+      var aw = success ? r.award1 : (r.award2 || null);
+      // 原版失败且 is_jiaow=1 会去拉 NPC 交情；复刻无 NPC 系统，按成功处理
+      if (!success && r.award2 == null && r.is_jiaow === 1) { success = true; aw = r.award1; }
+      if (success) okN++; else failN++;
+      if (aw) { ls += aw[1]; gx += aw[5]; }
+      details.push({ id: r.id, content: r.content, days: r.days, success: success, lingshi: aw ? aw[1] : 0, devote: aw ? aw[5] : 0 });
+    });
+    S.base.lingshi += ls; S.base.devote += gx;
+    S.actInfo.curAction = D.actions.filter(function (x) { return x.id === pend.actionId; })[0];
+    endAct(S, total);
+    pushDialog(S, { key: 'renwu', days: total, ok: okN, fail: failN, gx: gx, ls: ls });
+    return { ok: true, kind: 'renwu-res', days: total, total: total, okN: okN, failN: failN, gx: gx, ls: ls, details: details };
+  }
+
+  /* ---------------- 行动入口 ---------------- */
+  var UNSUPPORTED = {
+    7: '拍卖会', 9: '游历', 10: '宗门试炼', 11: '秘境', 12: '擂台战', 13: '藏宝阁', 14: '宗门产业',
+    15: '玄榜', 16: '深渊魔窟', 17: '宗门禁地', 18: '仙道大会', 19: '拜访'
+  };
+
+  function startAction(S, actionId, opts) {
+    opts = opts || {};
+    var a = D.actions.filter(function (x) { return x.id === actionId; })[0];
+    if (!a) return { ok: false, msg: '未知行动' };
+    if (S.actInfo.actList.indexOf(actionId) < 0) return { ok: false, msg: '本月行动列表中已无此项' };
+    var days = opts.days;
+    if (a.days_add > 0) { days = days == null ? 1 : days; } else { days = a.days; }
+    if (a.form === 5 || a.form === 6) days = a.days;
+    if (a.form === 8) return renwuOffer(S, a);
+    if (a.form !== 8 && days > S.actInfo.totalDays) return { ok: false, msg: '本月剩余行动天数不足' };
+    S.actInfo.curAction = a;
+    switch (a.form) {
+      case 1: return doCangjg(S, a);
+      case 2: return doLiangf(S, a, days, opts);
+      case 3: return exploreStart(S, a, days);
+      case 4: return doCaiyao(S, a, days);
+      case 5: return doLiandf(S, a, days, opts.mode || 0);
+      case 6: return doDuanzao(S, a, days, { dzType: opts.dzType || 1, useLh: !!opts.useLh });
+      default:
+        S.actInfo.curAction = null;
+        return { ok: false, unsupported: true, msg: '「' + (UNSUPPORTED[a.form] || a.name) + '」玩法在原版依赖 NPC/其他子系统，本次复刻未包含（点击不会消耗天数）。' };
+    }
+  }
+
+  /* ---------------- 功法 ---------------- */
+  function gongCfg(S, sid) {
+    var it = S.gf.list.filter(function (x) { return x.sid === sid; })[0]; if (!it) return null;
+    var g = D.gong[it.id], b = bodyOf(S), st = stRow(S);
+    var eq = S.gf.list.filter(function (x) { return x.use === 1; });
+    var out = { item: it, gong: g, typeOk: b.type.indexOf(g.type) >= 0, slotFull: eq.length >= st.gong_num, dup: eq.some(function (x) { return x.id === it.id; }) };
+    if (it.lv === 0) {
+      out.cost = D.gongUp[it.id][0].need;
+      out.can = out.typeOk && !out.dup && !out.slotFull && S.base.xiuwei >= out.cost;
+    } else {
+      out.max = it.lv >= b.gongfa_lv;
+      out.cost = out.max ? null : D.gongUp[it.id][it.lv].need;
+      out.can = !out.max && S.base.xiuwei >= out.cost;
+    }
+    return out;
+  }
+  function practiceGong(S, sid) {
+    var c = gongCfg(S, sid); if (!c) return { ok: false, msg: '没有该功法' };
+    if (c.item.lv > 0) return { ok: false, msg: '已在修炼中' };
+    if (!c.typeOk) return { ok: false, msg: '该功法属性与自身灵根不匹配' };
+    if (c.dup) return { ok: false, msg: '已修炼同名功法' };
+    if (c.slotFull) return { ok: false, msg: '功法栏已满（最多 ' + stRow(S).gong_num + ' 种）' };
+    if (S.base.xiuwei < c.cost) return { ok: false, msg: '修为不足' };
+    S.base.xiuwei -= c.cost; c.item.lv = 1; c.item.use = 1; recalc(S);
+    return { ok: true, item: c.item };
+  }
+  function levelGong(S, sid) {
+    var c = gongCfg(S, sid); if (!c) return { ok: false, msg: '没有该功法' };
+    if (c.item.lv === 0) return { ok: false, msg: '尚未修炼' };
+    if (c.max) return { ok: false, msg: '已达灵根上限 ' + bodyOf(S).gongfa_lv + ' 层' };
+    if (S.base.xiuwei < c.cost) return { ok: false, msg: '修为不足' };
+    S.base.xiuwei -= c.cost; c.item.lv++; recalc(S);
+    return { ok: true, item: c.item };
+  }
+
+  /* ---------------- 灵兽 / 灵器 ---------------- */
+  function lsCfg(S, sid) {
+    var it = S.ls.list.filter(function (x) { return x.sid === sid; })[0]; if (!it) return null;
+    var eq = S.ls.list.filter(function (x) { return x.use === 1; });
+    var out = { item: it, shou: D.shou[it.id], slotFull: eq.length >= stRow(S).shou_num };
+    var up = D.shouUp[it.id]; var nx = up[it.lv];
+    if (nx) { var c = needCost(nx.need); out.cost = c; out.can = S.base.lingshi >= c.value; } else out.max = true;
+    return out;
+  }
+  function equipLs(S, sid, on) {
+    var it = S.ls.list.filter(function (x) { return x.sid === sid; })[0]; if (!it) return { ok: false, msg: '没有该灵兽' };
+    if (on) {
+      var eq = S.ls.list.filter(function (x) { return x.use === 1; });
+      if (it.use !== 1 && eq.length >= stRow(S).shou_num) return { ok: false, msg: '灵兽栏已满（最多 ' + stRow(S).shou_num + ' 只）' };
+    }
+    it.use = on ? 1 : 0; recalc(S); return { ok: true, item: it };
+  }
+  function levelLs(S, sid) {
+    var c = lsCfg(S, sid); if (!c) return { ok: false, msg: '没有该灵兽' };
+    if (c.item.use !== 1) return { ok: false, msg: '只有出战中的灵兽才能升级' };
+    if (c.max) return { ok: false, msg: '已达最高等级' };
+    if (S.base.lingshi < c.cost.value) return { ok: false, msg: '灵石不足' };
+    S.base.lingshi -= c.cost.value; c.item.lv++; recalc(S); return { ok: true, item: c.item };
+  }
+  function lqCfg(S, sid) {
+    var it = S.lq.list.filter(function (x) { return x.sid === sid; })[0]; if (!it) return null;
+    var b = bodyOf(S), eq = S.lq.list.filter(function (x) { return x.use === 1; });
+    var q = D.lingq[it.id];
+    var out = { item: it, lingq: q, typeOk: b.type.indexOf(q.type) >= 0, slotFull: eq.length >= stRow(S).lingq_num };
+    var up = D.lingqUp[it.id]; var nx = up[it.lv];
+    if (nx) { var c = needCost(nx.need); out.cost = c; out.can = S.base.lingshi >= c.value; } else out.max = true;
+    return out;
+  }
+  function equipLq(S, sid, on) {
+    var c = lqCfg(S, sid); if (!c) return { ok: false, msg: '没有该灵器' };
+    if (on) {
+      if (!c.typeOk) return { ok: false, msg: '该灵器属性与自身灵根不匹配' };
+      var eq = S.lq.list.filter(function (x) { return x.use === 1; });
+      if (c.item.use !== 1 && eq.length >= stRow(S).lingq_num) return { ok: false, msg: '灵器栏已满（最多 ' + stRow(S).lingq_num + ' 件）' };
+    }
+    c.item.use = on ? 1 : 0; recalc(S); return { ok: true, item: c.item };
+  }
+  function levelLq(S, sid) {
+    var c = lqCfg(S, sid); if (!c) return { ok: false, msg: '没有该灵器' };
+    if (c.item.use !== 1) return { ok: false, msg: '只有装备中的灵器才能升级' };
+    if (c.max) return { ok: false, msg: '已达最高等级' };
+    if (S.base.lingshi < c.cost.value) return { ok: false, msg: '灵石不足' };
+    S.base.lingshi -= c.cost.value; c.item.lv++; recalc(S); return { ok: true, item: c.item };
+  }
+
+  /* ---------------- 融合 ---------------- */
+  function fuse(S, form, sids) {
+    if (form !== 1 && form !== 2 && form !== 3) return { ok: false, msg: '未知融合类型' };
+    var list = form === 1 ? S.gf.list : form === 2 ? S.ls.list : S.lq.list;
+    var table = form === 1 ? D.gong : form === 2 ? D.shou : D.lingq;
+    var pool = form === 1 ? D.gongPool : form === 2 ? D.shouPool : D.lingqPool;
+    var items = sids.map(function (sid) { return list.filter(function (x) { return x.sid === sid; })[0]; });
+    if (items.some(function (x) { return !x; })) return { ok: false, msg: '物品不存在' };
+    if (items.some(function (x) { return x.use !== 0; })) return { ok: false, msg: '只能融合未装备/未修炼的物品' };
+    if (items.length < 2) return { ok: false, msg: '至少选择 2 个物品' };
+    var total = items.reduce(function (acc, x) { return acc + table[x.id].mark; }, 0);
+    var rows = D.ronghe[form], row = rows[0];
+    for (var i = 0; i < rows.length; i++) { if (total >= rows[i].need_mark) row = rows[i]; else break; }
+    var roll = Math.random() * 10000;
+    var p = roll < row.add2_rate ? 2 : roll < row.add1_rate ? 1 : 0;
+    var target = rows.filter(function (r) { return r.id === row.id + p; })[0] || row;
+    var newId = U.pick(pool[target.kind + '_' + target.pin]);
+    var remove = {}; items.forEach(function (x) { remove[x.sid] = true; });
+    if (form === 1) S.gf.list = S.gf.list.filter(function (x) { return !remove[x.sid]; });
+    else if (form === 2) S.ls.list = S.ls.list.filter(function (x) { return !remove[x.sid]; });
+    else S.lq.list = S.lq.list.filter(function (x) { return !remove[x.sid]; });
+    var item = form === 1 ? addGong(S, newId) : form === 2 ? addLs(S, newId) : addLq(S, newId);
+    recalc(S);
+    return { ok: true, newId: newId, item: item, mark: total, baseRow: row, target: target, bonus: p, pool: pool, table: table };
+  }
+
+  /* ---------------- 丹药 ---------------- */
+  function dyCfg(S, id) {
+    var d = danyInfo(id); var owned = S.dy[id] ? S.dy[id].num : 0;
+    var out = { dany: d, owned: owned, usable: false, msg: '', effect: '' };
+    if (!d || owned <= 0) { out.msg = '未拥有'; return out; }
+    if (d.form === 4) { out.msg = '破境丹：请在「破境」界面使用'; out.effect = '突破时提升成功率'; return out; }
+    if (d.form === 5) { out.msg = '疗伤丹：受伤时使用'; out.effect = '治愈伤势'; out.usable = false; return out; }
+    if (d.need_state > S.base.state) { out.msg = '需境界达到「' + D.states[d.need_state - 1].name + '」才能服用'; return out; }
+    out.usable = true;
+    if (d.form === 1) {
+      var v = Math.floor(d.value * S.base.xiuweiRadio / 100);
+      var b = bodyOf(S);
+      if (b.dan_type.indexOf(d.type) >= 0) v = Math.floor(v * b.dany_ratio / 100);
+      v = Math.floor(v * (1 + S.radio[4] / 100));
+      if (S.mod.on && S.mod.wd.xiuwei > 0) v = Math.floor(v * (1 + 0.10 * S.mod.wd.xiuwei));
+      out.effect = '修为 +' + v; out.gain = v;
+    } else if (d.form === 2) {
+      var v2 = d.value; var b2 = bodyOf(S);
+      if (b2.dan_type.indexOf(d.type) >= 0) v2 = Math.floor(v2 * b2.dany_ratio / 100);
+      v2 = Math.floor(v2 * (1 + S.radio[5] / 100));
+      out.effect = '战力 +' + v2; out.gain = v2;
+    } else if (d.form === 3) { out.effect = '气运 +' + d.value; out.gain = d.value; }
+    return out;
+  }
+  function useDany(S, id) {
+    var c = dyCfg(S, id); if (!c.usable) return { ok: false, msg: c.msg || '无法服用' };
+    var d = c.dany;
+    if (d.form === 1) S.base.xiuwei += c.gain;
+    else if (d.form === 2) S.base.power += c.gain;
+    else if (d.form === 3) S.base.lucky += c.gain;
+    S.dy[id].num--; if (S.dy[id].num <= 0) delete S.dy[id];
+    S.base.useDy++;
+    return { ok: true, msg: '服用 ' + d.name + '，' + c.effect };
+  }
+  function healDany(S, id) { // 疗伤丹
+    var d = danyInfo(id); if (!d || d.form !== 5 || !S.dy[id] || S.dy[id].num <= 0) return { ok: false, msg: '未拥有' };
+    var need = d.id - 45000; // 45001 轻伤, 45002 重伤, 45003 致命伤
+    if (S.hurtInfo.state <= 0) return { ok: false, msg: '当前未受伤' };
+    if (S.hurtInfo.state > need) return { ok: false, msg: '伤势过重，需要更高级的疗伤丹' };
+    S.hurtInfo.state = 0; S.hurtInfo.day = 0; S.hurtInfo.rate = 0;
+    S.dy[id].num--; if (S.dy[id].num <= 0) delete S.dy[id];
+    recalc(S);
+    return { ok: true, msg: '服用 ' + d.name + '，伤势痊愈' };
+  }
+
+  /* ---------------- 突破 ---------------- */
+  function breakInfo(S) {
+    var st = stRow(S), b = bodyOf(S), next = D.states[S.base.state];
+    var out = { max: !next, state: st, rate: st.rate, pjAdd: S.base.pjAdd, rateDany: st.rate_dany, modBreak: 0, extra: 0 };
+    if (!next) return out;
+    out.next = next;
+    out.cost = Math.floor(next.need * b.state_ratio / 100);
+    out.modBreak = S.mod.on ? 200 * S.mod.wd.break : 0;
+    out.extra = 2000; // 原版固定 +20%
+    out.totalRate = Math.min(10000, st.rate + S.base.pjAdd + out.modBreak + out.extra);
+    out.pills = S.dy[44001] ? S.dy[44001].num : 0;
+    out.pillMax = st.rate_dany > 0 ? Math.min(out.pills, Math.ceil((10000 - st.rate - S.base.pjAdd) / st.rate_dany)) : 0;
+    return out;
+  }
+  function usePojing(S, n) {
+    var info = breakInfo(S);
+    if (info.max) return { ok: false, msg: '已至最高境界' };
+    if (S.base.xiuwei < info.cost) return { ok: false, msg: '修为不足' };
+    if (S.base.pjAdd >= 10000 - info.rate) return { ok: false, msg: '突破成功率已满' };
+    if (!info.pills) return { ok: false, msg: '没有破境丹' };
+    n = U.clamp(Math.floor(n || 1), 1, info.pillMax);
+    if (info.pillMax <= 0) return { ok: false, msg: '无法再服用破境丹' };
+    // 对齐原版：按 rate 计算上限
+    var maxByRate = Math.ceil((10000 - info.rate - S.base.pjAdd) / info.rateDany);
+    n = Math.min(n, maxByRate);
+    S.dy[44001].num -= n; if (S.dy[44001].num <= 0) delete S.dy[44001];
+    S.base.pjAdd = Math.min(10000 - info.rate, S.base.pjAdd + n * info.rateDany);
+    return { ok: true, msg: '服用破境丹 ' + n + ' 枚，突破成功率 +' + (n * info.rateDany / 100).toFixed(0) + '%', pjAdd: S.base.pjAdd };
+  }
+  function doBreak(S) {
+    var info = breakInfo(S);
+    if (info.max) return { ok: false, msg: '已至最高境界' };
+    if (S.base.xiuwei < info.cost) return { ok: false, msg: '修为不足，需要 ' + info.cost };
+    S.base.xiuwei -= info.cost;
+    var success = 10000 * Math.random() < info.totalRate;
+    S.base.pjAdd = 0;
+    var res = { ok: true, success: success, cost: info.cost, rate: info.totalRate, oldState: S.base.state };
+    if (success) {
+      S.base.state++;
+      var gained = 0;
+      if (S.mod.on && S.base.state < 36) { S.mod.points++; gained = 1; S.mod.justGained = true; }
+      res.newState = S.base.state;
+      res.stateName = D.states[S.base.state - 1].name;
+      res.modPoint = gained;
+      // 晋升检查（原版晋升是单独按钮，这里只提示）
+      var info2 = promoteInfo(S);
+      res.canPromote = info2.can;
+    } else {
+      res.stateName = D.states[S.base.state - 1].name;
+    }
+    return res;
+  }
+
+  /* ---------------- 宗门晋升 ---------------- */
+  function promoteInfo(S) {
+    var b = S.base;
+    if (b.zhiwei >= 9) return { can: false, max: true, msg: '已达可晋升的最高职位（内门长老）' };
+    var cur = zmRow(S, b.zhiwei), next = zmRow(S, b.zhiwei + 1);
+    if (!next) return { can: false, max: true, msg: '无更高职位' };
+    return { can: b.devote >= next.devote, need: next.devote, have: b.devote, cur: cur, next: next, msg: b.devote >= next.devote ? '' : '贡献不足，需要 ' + next.devote };
+  }
+  function doPromote(S) {
+    var info = promoteInfo(S);
+    if (!info.can) return { ok: false, msg: info.msg || '尚不能晋升' };
+    var next = info.next;
+    S.base.devote -= next.devote;
+    S.base.zhiwei++;
+    S.base.salary = U.rnd(next.salary1, next.salary2);
+    return { ok: true, msg: '晋升为「' + next.shenfen + '」，月俸调整为 ' + S.base.salary + ' 灵石', row: next };
+  }
+
+  /* ---------------- 改造模式：悟道 ---------------- */
+  var MOD_CAPS = { xiuwei: 10, lucky: 10, break: 10, power: 10 };
+  var MOD_INFO = {
+    xiuwei: { name: '修炼真意', desc: '每点：练功房与丹药获得的修为 +10%' },
+    lucky: { name: '天命所归', desc: '每点：气运 +5（提升捕捉/击杀灵兽成功率）' },
+    break: { name: '破境心得', desc: '每点：突破成功率 +2%' },
+    power: { name: '战意', desc: '每点：最终战力 +5%' }
+  };
+  function modAdd(S, key, n) {
+    n = n || 1;
+    if (!S.mod.on) return { ok: false, msg: '改造模式未开启' };
+    if (!(key in MOD_CAPS)) return { ok: false, msg: '未知悟道分支' };
+    var cap = MOD_CAPS[key];
+    if (S.mod.wd[key] >= cap) return { ok: false, msg: '该分支已满（' + cap + ' 点）' };
+    n = Math.min(n, cap - S.mod.wd[key], S.mod.points);
+    if (n <= 0) return { ok: false, msg: '悟道点不足' };
+    S.mod.points -= n; S.mod.wd[key] += n;
+    if (key === 'lucky') S.base.lucky += 5 * n;
+    recalc(S);
+    return { ok: true, msg: '「' + MOD_INFO[key].name + '」提升至 ' + S.mod.wd[key] + ' 点' };
+  }
+
+  /* ---------------- 导出 ---------------- */
+  var E = {
+    D: D, U: U,
+    newState: newState, rollCandidates: rollCandidates, confirmCandidate: confirmCandidate,
+    recalc: recalc, power: power, luckyRate: luckyRate, bodyOf: bodyOf, stRow: stRow, zmRow: zmRow,
+    gongUpRow: gongUpRow, shouUpRow: shouUpRow, lingqUpRow: lingqUpRow, danyInfo: danyInfo, lingyInfo: lingyInfo,
+    needCost: needCost, payNeed: payNeed,
+    rollActions: rollActions, nextMonth: nextMonth, startAction: startAction,
+    exploreStart: exploreStart, exploreResolve: exploreResolve,
+    renwuOffer: renwuOffer, renwuResolve: renwuResolve,
+    gongCfg: gongCfg, practiceGong: practiceGong, levelGong: levelGong,
+    lsCfg: lsCfg, equipLs: equipLs, levelLs: levelLs,
+    lqCfg: lqCfg, equipLq: equipLq, levelLq: levelLq,
+    fuse: fuse,
+    dyCfg: dyCfg, useDany: useDany, healDany: healDany,
+    breakInfo: breakInfo, usePojing: usePojing, doBreak: doBreak,
+    promoteInfo: promoteInfo, doPromote: doPromote,
+    modAdd: modAdd, MOD_CAPS: MOD_CAPS, MOD_INFO: MOD_INFO,
+    addGong: addGong, addLs: addLs, addLq: addLq, addCl: addCl, addDy: addDy,
+    UNSUPPORTED: UNSUPPORTED
+  };
+  root.XXRS = E;
+})(typeof window !== 'undefined' ? window : globalThis);

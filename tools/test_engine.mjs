@@ -1,0 +1,307 @@
+// 引擎自检：node tools/test_engine.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+globalThis.window = globalThis;
+new Function(fs.readFileSync(path.join(rootDir, 'data.js'), 'utf8'))();
+new Function(fs.readFileSync(path.join(rootDir, 'engine.js'), 'utf8'))();
+const E = globalThis.XXRS;
+const D = E.D;
+const realRandom = Math.random;
+
+function withRandom(value, fn) { Math.random = () => value; try { return fn(); } finally { Math.random = realRandom; } }
+
+const S = E.newState();
+const cands = E.rollCandidates(S);
+assert.equal(cands.length, 3);
+E.confirmCandidate(S, cands[0], { linggen: 1101, modOn: true });
+assert.equal(S.base.state, 1);
+assert.equal(S.base.xiuweiRadio, 300);
+assert.equal(S.mod.points, 1, '改造模式开局赠送 1 点悟道点');
+const p0 = E.power(S);
+assert.ok(p0 >= 840 && p0 <= 1100 + 200, 'initial power ' + p0);
+
+// 行动池：藏经阁/练功房一定出现
+let ai = E.rollActions(S);
+const ids = ai.actList;
+assert.ok(ids.includes(901), '藏经阁 in act list');
+assert.ok(ids.includes(902), '练功房 in act list');
+assert.ok(!ids.includes(919), '采药 4 月才解锁');
+assert.ok(ai.nextAct && ai.nextAct.months >= 1, 'nextAct exists');
+console.log('month1 actions:', ai.actList.map((id) => D.actions.find((a) => a.id === id).name).join('、'));
+
+// 藏经阁（5 天）：第一本功法必为可修炼属性
+let r = E.startAction(S, 901);
+assert.ok(r.ok && r.kind === 'cangjg');
+assert.equal(S.actInfo.totalDays, 25);
+assert.equal(S.gf.list.length, 1);
+assert.ok([1, 6].includes(D.gong[r.gongId].type), 'first gong cultivable type ' + D.gong[r.gongId].type);
+assert.ok(!S.actInfo.actList.includes(901), 'only_m 行动已移除');
+console.log('藏经阁获得:', r.gong.name, '|', r.lines.join(' → '));
+
+// 修炼功法：修为不足→失败；给够修为→成功
+let gcfg = E.gongCfg(S, S.gf.list[0].sid);
+S.base.xiuwei = gcfg.cost - 1;
+r = E.practiceGong(S, S.gf.list[0].sid);
+assert.equal(r.ok, false, '修为不足不能修炼: ' + r.msg);
+S.base.xiuwei = gcfg.cost;
+r = E.practiceGong(S, S.gf.list[0].sid);
+assert.ok(r.ok && S.gf.list[0].lv === 1 && S.gf.list[0].use === 1, JSON.stringify(r));
+assert.equal(S.gf.power, Math.floor(D.gongUp[r.item.id][0].power * D.bodies.find((b) => b.id === 1101).gongfa_ratio / 100));
+assert.ok(E.power(S) > p0);
+
+// 练功房（days 10）：修为 = eff.xiuwei*300%*(1+radio0)
+S.base.xiuwei = 0;
+const before = S.base.xiuwei;
+r = E.startAction(S, 902, { days: 10 });
+assert.ok(r.ok && r.kind === 'liangf');
+assert.equal(S.base.xiuwei, r.rwd);
+assert.equal(S.actInfo.totalDays, 15);
+assert.ok(r.rwd >= Math.floor(r.effXiuwei * 3 * 0.6), 'rwd reasonable ' + r.rwd + ' eff ' + r.effXiuwei);
+console.log('练功房10天:', r.buffs.map((b) => b.name + 'x' + b.num).join(' '), '总分', r.total, '→', r.desc, '修为+' + r.rwd);
+
+// 视频加成（gameTime>=6 时 ×3）
+S.base.gameTime = 6;
+S.actInfo.actList.push(902); // only_m 行动用过一次后需下月刷新，这里手动放回测视频
+r = E.startAction(S, 902, { days: 5, video: true });
+assert.ok(r.ok, JSON.stringify(r));
+assert.ok(r.ok && r.mul === 3);
+S.base.gameTime = 1;
+
+// 月结：发月俸，下月行动池重置
+S.actInfo.totalDays = 15;
+const sal = S.base.salary;
+const ls0 = S.base.lingshi;
+E.nextMonth(S);
+assert.equal(S.base.gameTime, 2);
+assert.equal(S.base.lingshi, ls0 + sal);
+assert.equal(S.actInfo.totalDays, 30);
+assert.ok(S.actInfo.actList.includes(901));
+assert.ok(S.actInfo.useList.length === 0);
+
+// 改造成果：突破获得悟道点 & 战意 +5%/点
+// 先测改造加点
+S.mod.points = 3;
+r = E.modAdd(S, 'power', 2);
+assert.ok(r.ok && S.mod.wd.power === 2);
+const pBefore = E.power(S);
+S.hurtInfo.state = 0;
+S.mod.wd.power = 0; const pBase = E.power(S);
+S.mod.wd.power = 2; const pMod = E.power(S);
+assert.equal(pMod, Math.floor(pBase * 1.1));
+r = E.modAdd(S, 'lucky', 1);
+assert.ok(r.ok && S.mod.wd.lucky === 1 && S.base.lucky === cands[0].lucky + 5);
+assert.equal(S.mod.wuji, true, '改造模式默认解锁无极灵根（全部灵根形态可选）');
+assert.equal(E.modAdd(S, 'wuji').ok, false, '未知分支被拒绝');
+assert.ok(S.mod.points === 0, '3 点已分配完');
+
+// 突破：把概率钉成 100%
+const info = E.breakInfo(S);
+S.base.xiuwei = info.cost;
+const pts0 = S.mod.points;
+const br = withRandom(0, () => E.doBreak(S));
+assert.ok(br.ok && br.success && S.base.state === 2);
+assert.equal(S.mod.points, pts0 + 1, '突破成功 +1 悟道点');
+assert.equal(S.base.xiuwei, 0);
+assert.equal(S.base.pjAdd, 0);
+// 练气~结丹 基础成功率+固定20% 已达 100%，失败分支在元婴期（7000+2000）测试
+S.base.state = 13;
+const br2 = withRandom(0.9999, () => { S.base.xiuwei = E.breakInfo(S).cost; return E.doBreak(S); });
+assert.ok(br2.ok && !br2.success && S.base.state === 13 && S.base.xiuwei === 0, '失败只扣修为');
+S.base.state = 2;
+// 改造「破境心得」：每点 +2% 成功率（+200/10000）
+S.base.state = 13;
+const rateNoMod = E.breakInfo(S).totalRate;
+S.mod.points = 2; E.modAdd(S, 'break', 2);
+assert.equal(E.breakInfo(S).totalRate, Math.min(10000, rateNoMod + 400));
+S.mod.wd.break = 0; S.base.state = 2; // 复位（点数已花掉，不影响后续断言：后面会再给点）
+
+// 破境丹：+1000/枚 成功率（元婴期 基础 7000+2000=9000，吃 1 枚即满）
+S.base.state = 13; S.base.pjAdd = 0;
+S.dy[44001] = { id: 44001, num: 5 };
+S.base.xiuwei = E.breakInfo(S).cost;
+const b0 = E.breakInfo(S).pjAdd;
+r = E.usePojing(S, 1);
+assert.ok(r.ok && S.base.pjAdd === b0 + 750 && S.dy[44001].num === 4, JSON.stringify(r));
+assert.equal(E.breakInfo(S).totalRate, 9750);
+r = E.usePojing(S, 99);
+assert.ok(r.ok && S.base.pjAdd === 3000 && S.dy[44001].num >= 0 && E.breakInfo(S).totalRate === 10000, JSON.stringify(r));
+S.base.pjAdd = 0; S.base.state = 2; S.base.xiuwei = 0; S.mod.wd.break = 0;
+
+// 地点探索：多次尝试直到遇到灵兽
+S.mod.wd.power = 0;
+let enc = null, act = D.actions.find((a) => a.id === 903);
+for (let i = 0; i < 200 && !enc; i++) {
+  const test = E.newState();
+  E.confirmCandidate(test, E.rollCandidates(test)[0], { linggen: 1101, modOn: false });
+  test.base.state = S.base.state;
+  const res = E.exploreStart(test, act, 5);
+  if (res.found) { enc = res; enc.S = test; }
+}
+assert.ok(enc, 'found a beast within 200 tries');
+assert.ok(enc.catchRate > 0 || enc.killRate > 0);
+const tS = enc.S;
+r = E.exploreResolve(tS, 'catch');
+assert.ok(r.ok);
+assert.equal(tS.actInfo.totalDays, 25);
+if (r.success) assert.ok(tS.ls.list.length === 1 || tS.ls.list.length === 0);
+console.log('探索遭遇:', enc.shou.name, 'powerRatio', enc.powerRatio.toFixed(1) + '%', '捕捉率', enc.catchRate / 100 + '%', '击杀率', enc.killRate / 100 + '%');
+
+// 灵兽：装备、升级（消耗灵石）
+S.ls.list = []; S.ls.push ? 0 : 0;
+S.ls = { list: [], power: 0, point: 0, add: 0 };
+const lsItem = E.addLs(S, 21001); // 金属性 kind1 pin1
+r = E.equipLs(S, lsItem.sid, true);
+assert.ok(r.ok && lsItem.use === 1);
+let cfg = E.lsCfg(S, lsItem.sid);
+assert.ok(cfg.cost && cfg.cost.value === 75, 'lv2 需 75 灵石');
+S.base.lingshi = 10;
+r = E.levelLs(S, lsItem.sid);
+assert.equal(r.ok, false);
+S.base.lingshi = 100;
+r = E.levelLs(S, lsItem.sid);
+assert.ok(r.ok && lsItem.lv === 2 && S.base.lingshi === 25);
+const lsPower = S.ls.power;
+assert.ok(lsPower > 0);
+// 灵根契合度：金灵根 + 1 只金属性灵兽 → 金灵根 fit rows: (form1, type1_num=1, fit_point=1) → point=1 → add=0
+assert.equal(S.ls.point, 1);
+
+// 采药（4月后）
+S.base.gameTime = 5; S.actInfo.totalDays = 30; S.actInfo.actList = [919]; S.actInfo.curAction = null;
+r = E.startAction(S, 919, { days: 5 });
+assert.ok(r.ok && r.kind === 'caiyao');
+assert.ok(r.list.length >= 1);
+const lcCount = r.list.reduce((a, x) => a + x.num, 0);
+assert.ok(Object.keys(S.lc).length >= 1, '获得灵草');
+console.log('采药:', r.text);
+assert.equal(S.actInfo.totalDays, 25);
+
+// 炼丹：投入灵草 → 得丹药并消耗灵草；失败不消耗
+const S2 = E.newState();
+E.confirmCandidate(S2, E.rollCandidates(S2)[0], { linggen: 1101, modOn: false });
+Object.keys(S.lc).forEach((id) => { S2.lc[id] = { id: Number(id), num: S.lc[id].num }; });
+// 补足灵材预算：各品阶金/木灵草各 20 份，确保分数足够炼出丹药
+['1_1', '1_2', '2_1', '2_2', '3_1'].forEach((k) => D.lingcPool[k].forEach((id) => { S2.lc[id] = { id, num: (S2.lc[id] ? S2.lc[id].num : 0) + 20 }; }));
+S2.actInfo.totalDays = 30; S2.actInfo.actList = [920]; S2.actInfo.curAction = null;
+const lcBefore = Object.values(S2.lc).reduce((a, x) => a + x.num, 0);
+r = E.startAction(S2, 920, { mode: 1 });
+assert.ok(r.ok && r.kind === 'liandf', JSON.stringify(r));
+assert.ok(r.out.length >= 1 && r.out.length <= 6);
+assert.ok(Object.keys(S2.dy).length >= 1);
+const lcAfter = Object.values(S2.lc).reduce((a, x) => a + x.num, 0);
+assert.ok(lcAfter < lcBefore, '灵草被消耗');
+assert.equal(S2.actInfo.totalDays, 25);
+console.log('炼丹:', r.out.map((o) => o.name + 'x' + o.num).join('、'), '| 消耗灵草', lcBefore - lcAfter);
+
+// 丹药服用：修为丹增加修为并提升修为量受 xiuweiRadio 影响
+const danyId = Number(Object.keys(S2.dy)[0]);
+const dyc = E.dyCfg(S2, danyId);
+assert.ok(dyc.usable);
+const xw0 = S2.base.xiuwei;
+r = E.useDany(S2, danyId);
+assert.ok(r.ok);
+if (dyc.dany.form === 1) assert.equal(S2.base.xiuwei, xw0 + dyc.gain);
+
+// 炼器：给铸材 → 得灵器
+S2.zc[61001] = { id: 61001, num: 10 };
+S2.actInfo.totalDays = 30; S2.actInfo.actList = [921]; S2.actInfo.curAction = null;
+r = E.startAction(S2, 921, { dzType: 1 });
+assert.ok(r.ok && r.kind === 'duanzao' && r.out.length >= 1, JSON.stringify(r));
+assert.ok(S2.lq.list.length >= 1);
+assert.equal(S2.zc[61001] ? S2.zc[61001].num : 0, 0, '铸材被消耗');
+console.log('炼器:', r.out.map((o) => o.name + 'x' + o.num).join('、'));
+// 装备灵器：只有属性匹配（金/通用）才能装备，其余属性应被拒绝
+const badLq = S2.lq.list.find((x) => ![1, 6].includes(D.lingq[x.id].type));
+if (badLq) { r = E.equipLq(S2, badLq.sid, true); assert.equal(r.ok, false, '不匹配属性的灵器不能装备'); }
+const goodLqId = Number(Object.keys(D.lingq).find((id) => [1, 6].includes(D.lingq[id].type)));
+const lqItem = S2.lq.list.find((x) => [1, 6].includes(D.lingq[x.id].type)) || E.addLq(S2, goodLqId);
+r = E.equipLq(S2, lqItem.sid, true);
+assert.ok(r.ok && lqItem.use === 1, JSON.stringify(r));
+assert.ok(S2.lq.power > 0);
+
+// 宗门任务
+S2.actInfo.totalDays = 30; S2.actInfo.actList = [923]; S2.actInfo.curAction = null;
+r = E.startAction(S2, 923);
+assert.ok(r.ok && r.kind === 'renwu-offer' && r.offer.length >= 1 && r.offer.length <= 3);
+const picked = r.offer.filter((_, i) => i === 0).map((o) => o.id);
+const dev0 = S2.base.devote, ls0b = S2.base.lingshi;
+const res2 = E.renwuResolve(S2, picked);
+assert.ok(res2.ok && res2.total === r.offer[0].days);
+assert.ok(S2.base.devote >= dev0 && S2.base.lingshi >= ls0b);
+assert.equal(S2.actInfo.totalDays, 30 - res2.total);
+// 宗门晋升：贡献够了可晋升，扣贡献、涨月俸
+S2.base.devote = 100;
+const pi = E.promoteInfo(S2);
+assert.ok(pi.can);
+r = E.doPromote(S2);
+assert.ok(r.ok && S2.base.zhiwei === 2 && S2.base.devote === 0);
+assert.ok(S2.base.salary >= D.zmPos[1].salary1 && S2.base.salary <= D.zmPos[1].salary2);
+
+// 功法融合：2 本未修炼功法 → 必得 1 本新功法
+const S3 = E.newState();
+E.confirmCandidate(S3, E.rollCandidates(S3)[0], { linggen: 1101, modOn: false });
+const g1 = E.addGong(S3, 11001), g2 = E.addGong(S3, 11002);
+const beforeG = S3.gf.list.length;
+const fres = withRandom(0, () => E.fuse(S3, 1, [g1.sid, g2.sid]));
+assert.ok(fres.ok, JSON.stringify(fres));
+assert.equal(S3.gf.list.length, beforeG - 2 + 1);
+assert.ok(fres.newId && D.gong[fres.newId]);
+assert.equal(fres.mark, 4);
+console.log('融合:', JSON.stringify(fres.table[fres.newId].name), 'mark', fres.mark, 'bonus', fres.bonus);
+
+// 灵兽融合（form 2）
+const a1 = E.addLs(S3, 21001), a2 = E.addLs(S3, 21001);
+const fres2 = withRandom(0.5, () => E.fuse(S3, 2, [a1.sid, a2.sid]));
+assert.ok(fres2.ok && D.shou[fres2.newId]);
+
+// 疗伤丹
+const S4 = E.newState();
+E.confirmCandidate(S4, E.rollCandidates(S4)[0], { linggen: 1101, modOn: false });
+S4.hurtInfo.state = 1; S4.hurtInfo.day = 2; S4.hurtInfo.rate = 0.3;
+S4.dy[45001] = { id: 45001, num: 1 }; S4.dy[45002] = { id: 45002, num: 1 };
+assert.equal(E.healDany(S4, 45001).ok, true);
+assert.equal(S4.hurtInfo.state, 0);
+
+// 未复刻玩法：不扣天、给出说明
+S4.actInfo.actList = [922]; S4.actInfo.totalDays = 30;
+r = E.startAction(S4, 922);
+assert.ok(!r.ok && r.unsupported && S4.actInfo.totalDays === 30);
+
+// 平衡性模拟：忠实模式固定策略（练功房+藏经阁+探索/采药/炼丹/炼器）跑 24 个月，不应报错且境界/战力增长
+const S5 = E.newState();
+E.confirmCandidate(S5, E.rollCandidates(S5)[0], { linggen: 1101, modOn: true });
+let months = 0;
+for (let m = 0; m < 24; m++) {
+  let guard = 0;
+  while (S5.actInfo.totalDays > 0 && guard++ < 20) {
+    const list = S5.actInfo.actions || [];
+    const pick = list.find((a) => S5.actInfo.actList.includes(a.id) && [1, 2, 4, 5, 6, 3, 8].includes(a.form) && (a.days_add === 0 ? a.days : 1) <= S5.actInfo.totalDays);
+    if (!pick) { S5.actInfo.totalDays = 0; break; }
+    let opts = {};
+    if (pick.form === 2 || pick.form === 3 || pick.form === 4) opts.days = S5.actInfo.totalDays;
+    if (pick.form === 1) opts.days = 5;
+    const rr = E.startAction(S5, pick.id, opts);
+    if (rr.ok && pick.form === 3 && rr.found) E.exploreResolve(S5, 'catch');
+    if (!rr.ok) { S5.actInfo.actList = S5.actInfo.actList.filter((x) => x !== pick.id); if (!S5.actInfo.totalDays) break; }
+    // 记账：模拟中行动都消耗天数或失败退出
+    if (!rr.ok && pick.days_add === 0) { S5.actInfo.totalDays = 0; break; }
+  }
+  // 尝试突破
+  for (let k = 0; k < 40; k++) {
+    const bi = E.breakInfo(S5);
+    if (bi.max || S5.base.xiuwei < bi.cost) break;
+    E.doBreak(S5);
+  }
+  E.nextMonth(S5);
+  months++;
+}
+assert.equal(months, 24);
+assert.ok(S5.base.state > 1, 'sim reached higher state: ' + S5.base.state);
+assert.ok(S5.mod.points > 0, 'mod points gained: ' + S5.mod.points);
+assert.ok(S5.gf.list.length >= 1);
+console.log(`24个月模拟: 境界=${D.states[S5.base.state - 1].name} 战力=${E.power(S5)} 悟道点=${S5.mod.points} 功法=${S5.gf.list.length} 灵兽=${S5.ls.list.length} 灵器=${S5.lq.list.length} 丹药=${Object.keys(S5.dy).length}`);
+
+console.log('\n全部引擎自检通过 ✔');
