@@ -259,6 +259,11 @@
         s104 += '得到' + its.map(function (it) { return '[' + kindText(it.kind, it.pin) + ']' + itemStr(it.name, it.grade) + '*' + it.num; }).join('，');
         return s104;
       }
+      case 105: {
+        var v5 = d.val || [0, 0];
+        var s105 = v5[0] > v5[1] ? '本次宗门试炼，未通过任何关卡' : (v5[0] === v5[1] ? '本次宗门试炼，通过第' + v5[0] + '关' : '本次宗门试炼，通过第' + v5[0] + '~' + v5[1] + '关');
+        return itemStr(s105, 6);
+      }
       case 'renwu': return '耗时' + d.days + '天，处理' + (d.ok + d.fail) + '项宗门任务，' + d.ok + '项成功、' + d.fail + '项失败，获得' + d.gx + '贡献、' + d.ls + '灵石';
       case 'tip': return d.text;
     }
@@ -436,6 +441,7 @@
     if (a.form === 19) return startBaifang(a);
     if (a.form === 9) return startYouli(a);
     if (a.form === 11) return startMijing(a);
+    if (a.form === 10) return startZongmensl(a);
     if (a.form === 7 && S.pmhInfo && S.pmhInfo.state === 1) return startPaimaihang(a);
     if (E.UNSUPPORTED[a.form]) return msg('未复刻', '「' + E.UNSUPPORTED[a.form] + '」在原版依赖 NPC / 独立子系统，本次复刻未包含（点击不消耗天数）。');
     if (a.form === 5) return winLiandf1(a);
@@ -2619,6 +2625,83 @@
     return h;
   }
 
+  /* ================= 宗门试炼：WZongmensl1（开始）/ WZongmensl（闯关）/ WZongmensl2（失败提示）/ WZongmensl3（奖励结算） ================= */
+  function startZongmensl(a) {
+    E.slEnsure(S);
+    S.actInfo.curAction = a;
+    save();
+    var h = S.slInfo.state === 0 ? winZongmensl1(a) : winZongmensl(a);
+    refreshHall();
+    return h;
+  }
+  function winZongmensl1(a) {
+    var h = addLayer('WZongmensl1');
+    var info = E.slRankInfo(S);
+    if (!info.ok) { removeLayer(h); return msg('提示', info.msg || '当前无法进行宗门试炼'); }
+    setLabel(h.find('WZongmensl1/lay_text/label_zmlv/label_text'), info.zmlvText);
+    setRich(h.find('WZongmensl1/lay_text/label_state/label_text'), '当前境界 ' + info.stateRich);
+    setLabel(h.find('WZongmensl1/lay_text/label_rank/label_text'), info.rankText);
+    h.on('WZongmensl1/btn_confirm', function () {
+      var r = E.slBegin(S); if (!r.ok) return msg('提示', r.msg || '当前无法进行宗门试炼');
+      save(); removeLayer(h); winZongmensl(a); refreshHall();
+    });
+    h.on('WZongmensl1/btn_exit', function () { S.actInfo.curAction = null; save(); removeLayer(h); refreshHall(); });
+    return h;
+  }
+  function winZongmensl2() {
+    var h = addLayer('WZongmensl2');
+    setLabel(h.find('label_res'), '闯关失败');
+    h.on('btn_exit', function () { removeLayer(h); });
+    return h;
+  }
+  function winZongmensl3(a, mainH) {
+    var h = addLayer('WZongmensl3');
+    h.hide('node_fail'); h.hide('lay_btn/btn_vedio');
+    setRich(h.find('node_suc/scr_label/view/content/label_total'), E.slRewardText(S.slInfo.rwd) || '');
+    var sv = h.find('node_suc/scr_label/view'); if (sv) { sv.style.overflowY = 'auto'; sv.style.overflowX = 'hidden'; }
+    h.on('lay_btn/btn_cofirm', function () {
+      E.slGrant(S);
+      E.slEnd(S);
+      save(); removeLayer(h); if (mainH) removeLayer(mainH); refreshHall();
+    });
+    return h;
+  }
+  function winZongmensl(a) {
+    var h = addLayer('WZongmensl');
+    function render() {
+      var st = E.slStage(S);
+      if (!st.ok) { msg('提示', st.msg || '试炼数据缺失'); return; }
+      setLabel(h.find('WZongmensl/label_rank'), '第' + st.cur + '关');
+      setLabel(h.find('WZongmensl/lay_content/1/label_content'), st.content1 || '');
+      setRich(h.find('WZongmensl/lay_content/2/label_content'), st.subRich || '');
+      setRich(h.find('WZongmensl/node_cur/label_cur'), st.rewardText || '');
+      setRich(h.find('WZongmensl/node_total/scr_label/view/content/label_total'), st.totalText || '');
+      var sv = h.find('WZongmensl/node_total/scr_label/view'); if (sv) { sv.style.overflowY = 'auto'; sv.style.overflowX = 'hidden'; }
+      h.show('WZongmensl/lay_btn/btn_next', st.state === 1);
+      h.show('WZongmensl/label_tip_max', st.state === 2);
+      h.show('WZongmensl/label_tip_fail', st.state === 3);
+      h.show('WZongmensl/label_rate', st.state === 1);
+      if (st.state === 1) setLabel(h.find('WZongmensl/label_rate'), st.rateText || '成功率 0%');
+    }
+    function doExit() {
+      E.slEnd(S);
+      save(); removeLayer(h); refreshHall();
+    }
+    h.on('WZongmensl/lay_btn/btn_next', function () {
+      var r = E.slNext(S); if (!r.ok) return msg('提示', r.msg || '当前无法闯关');
+      save(); render(); refreshHall();
+      if (!r.win) winZongmensl2();
+    });
+    h.on('WZongmensl/lay_btn/btn_end', function () {
+      var s = S.slInfo;
+      if (s.start === s.cur) return doExit();
+      winZongmensl3(a, h);
+    });
+    h.on('WZongmensl/btn_exit', doExit);
+    render();
+    return h;
+  }
+
   /* ---------------- 窗口注册表 ---------------- */
   var WINS = { WXinxi: winXinxi, WGongfa: winGongfa, WLingshou: function () { winBagList('ls'); }, WLingqi: function () { winBagList('lq'); }, WDanyao: winDanyao, WChuwj: winChuwj, WZongmen: winZongmen, WHurt: winHurt, WJiaowang: winJiaowang };
 
@@ -2784,6 +2867,31 @@
         if (kind === 'Mijing3') return winMijing3(ma, mReopen);
         if (kind === 'Mijing4') return winMijing4(ma, 2, mReopen);
         return mh;
+      }
+      if (kind === 'Zongmensl1' || kind === 'Zongmensl' || kind === 'Zongmensl2' || kind === 'Zongmensl3') {
+        L.slice().forEach(function (x) { if (/^WZongmensl/.test(x.name)) removeLayer(x); });
+        var slA = a(925);
+        S.actInfo.totalDays = 30; S.actInfo.curAction = slA; S.actInfo.pending = null;
+        if (S.actInfo.actList.indexOf(925) < 0) S.actInfo.actList.push(925);
+        S.base.state = Math.max(S.base.state || 1, 13);
+        S.base.zmlv = Math.max(S.base.zmlv || 1, 1);
+        S.zm.zmlv = Math.max(S.zm.zmlv || 1, 1);
+        S.slInfo = { start: 0, cur: 0, max: 0, rwd: [[], [], [], [], [], []], curId: 0, state: 0, maxlv: 0, localRwd: null, curRate: null };
+        if (kind === 'Zongmensl1') return winZongmensl1(slA);
+        S.slInfo.start = 1; S.slInfo.cur = 1; S.slInfo.max = 60; S.slInfo.state = 1;
+        E.slStage(S);
+        if (kind === 'Zongmensl2') {
+          S.slInfo.state = 3;
+          var slh2 = winZongmensl(slA);
+          return winZongmensl2();
+        }
+        if (kind === 'Zongmensl3') {
+          var lcId = Number(Object.keys(D.lingc)[0]), zcId = Number(Object.keys(D.zhuc)[0]), gfId = Number(Object.keys(D.gong)[0]), lqId = Number(Object.keys(D.lingq)[0]);
+          S.slInfo.rwd = [[5], [600], [[lcId, 2]], [[zcId, 1]], [gfId], [lqId]];
+          var slh3 = winZongmensl(slA);
+          return winZongmensl3(slA, slh3);
+        }
+        return winZongmensl(slA);
       }
       if (kind === 'Tufa') {
         if (!S.role.list.length) E.initNewRole(S, 1, 1, S.zm.zmid);

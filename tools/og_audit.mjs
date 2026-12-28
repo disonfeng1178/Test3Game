@@ -392,6 +392,16 @@ try {
   await openAudit('MijingDone'); await audit('87-mijing-done'); await shot('87-mijing-done');
   await click('btn_confirm'); await sleep(300); await audit('88-mijing-after'); await shot('88-mijing-after');
 
+  // ===== 宗门试炼：开始窗 / 主窗 / 闯关 / 失败 / 奖励结算 =====
+  await openAudit('Zongmensl1'); await audit('89-zongmensl1'); await shot('89-zongmensl1');
+  await click('btn_confirm'); await sleep(260); await audit('90-zongmensl'); await shot('90-zongmensl');
+  await ev("(function(){ var s=window.__og.state(); s.slInfo.curRate=1; var h=window.__og.layers().slice(-1)[0]; var els=h.root.querySelectorAll('[data-path$=\"/lay_btn/btn_next\"]'); for (var i=0;i<els.length;i++){ if (els[i].offsetParent!==null){ els[i].click(); return 'ok'; } } return 'none'; })()");
+  await sleep(300); await audit('90b-zongmensl-next'); await shot('90b-zongmensl-next');
+  await openAudit('Zongmensl2'); await audit('91-zongmensl-fail'); await shot('91-zongmensl-fail');
+  await click('btn_exit'); await sleep(180);
+  await openAudit('Zongmensl3'); await audit('92-zongmensl3'); await shot('92-zongmensl3');
+  await click('btn_cofirm'); await sleep(300); await audit('93-zongmensl-after'); await shot('93-zongmensl-after');
+
   // 输出报告
   let total = 0;
   for (const tag in report) {

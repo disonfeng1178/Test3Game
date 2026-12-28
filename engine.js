@@ -56,6 +56,7 @@
       bfInfo: { role: 0, state: 0, count: 0 }, pmhInfo: { rwd: [], state: 0, count: 0, isJp: false },
       ylInfo: { role: [], roleCount: 0, refuse: [], rwd: [], state: 0, event: [], days: 0, day: 0, des: [], sexType: 0, pending: null },
       mjInfo: { mjList: [], state: 0, event: [], day: 0, days: 0, idx: 0, power: 0, pk: null, poz: null },
+      slInfo: { start: 0, cur: 0, max: 0, rwd: [[], [], [], [], [], []], curId: 0, state: 0, maxlv: 0 },
       gf: { list: [], first: false, power: 0 },
       ls: { list: [], power: 0, point: 0, add: 0 },
       lq: { list: [], power: 0 },
@@ -192,6 +193,7 @@
     S.pmhInfo = { rwd: [], state: 0, count: 0, isJp: false }; // 原版：新月份重置拍卖会（initPmhInfo）
     S.ylInfo = ylBlank(); // 原版：新月份重置游历（initYlInfo）
     S.mjInfo = mjBlank(); // 原版：新月份重置秘境（initMjInfo）
+    S.slInfo = slResetMonth(S); // 原版：新月份重置宗门试炼（initSlInfo，保留 maxlv）
     var picked = [], locked = null;
     for (var l = 0; l <= b.zmlv; l++) {
       var rows = D.actions.filter(function (a) { return a.zm_level === l; });
@@ -787,7 +789,7 @@
 
   /* ---------------- 行动入口 ---------------- */
   var UNSUPPORTED = {
-    10: '宗门试炼', 13: '藏宝阁', 14: '宗门产业',
+    13: '藏宝阁', 14: '宗门产业',
     16: '深渊魔窟', 17: '宗门禁地'
   };
 
@@ -2073,6 +2075,148 @@
     return { ok: true };
   }
 
+  /* ---------------- 宗门试炼（WZongmensl1 开始 / WZongmensl 主窗 / WZongmensl2 失败 / WZongmensl3 领奖；xxrs_shilian + xxrs_shilian_fit） ---------------- */
+  function slBlank(maxlv) { return { start: 0, cur: 0, max: 0, rwd: [[], [], [], [], [], []], curId: 0, state: 0, maxlv: maxlv || 0 }; }
+  function slEnsure(S) {
+    if (!S.slInfo || typeof S.slInfo.state !== 'number') S.slInfo = slBlank();
+    var s = S.slInfo;
+    if (typeof s.maxlv !== 'number') s.maxlv = 0;
+    if (!Array.isArray(s.rwd) || s.rwd.length !== 6) s.rwd = [[], [], [], [], [], []];
+    ['start', 'cur', 'max', 'curId', 'state'].forEach(function (k) { if (typeof s[k] !== 'number') s[k] = 0; });
+    return s;
+  }
+  function slResetMonth(S) { var s = slEnsure(S); return slBlank(s.maxlv); } // 原版 initSlInfo：重置但保留 maxlv
+  function slAction() { return D.actions.filter(function (x) { return x.form === 10; })[0] || null; }
+  function slShilian(id) {
+    for (var k in D.shilian) { var arr = D.shilian[k]; for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+  function slRankInfo(S) {
+    var s = slEnsure(S), zm = (S.zm && S.zm.obj && (S.zm.obj[S.zm.zmid] || S.zm.obj[1])) || null;
+    var zmlv = (zm && zm.zmlv) || 1, st = stRow(S);
+    var a = Math.max(1, s.maxlv - 10), t = 0;
+    var keys = Object.keys(D.shilian).map(Number).sort(function (x, y) { return x - y; });
+    for (var i = 0; i < keys.length; i++) {
+      var arr = D.shilian[keys[i]]; if (!arr || !arr.length) continue;
+      var first = arr[0];
+      if (!(zmlv >= first.zm_lv && (S.base.state || 1) >= first.min_state)) break;
+      t = first.num;
+    }
+    if (!t) t = a;
+    return { ok: true, zmlv: zmlv, state: S.base.state || 1, zmlvText: '当前宗门 ' + zmlv + '级', stateRich: itemStrCls(st ? st.name : '', st ? st.grade : 0), a: a, t: t, rankText: '本次可闯第' + a + '~' + t + '关', maxlv: s.maxlv };
+  }
+  function slBegin(S) {
+    var s = slEnsure(S), r = slRankInfo(S);
+    s.start = r.a; s.cur = r.a; s.max = r.t; s.state = 1; s.curId = 0; s.localRwd = null;
+    var a = slAction(); if (a && S.actInfo.actList.indexOf(a.id) >= 0) S.actInfo.curAction = a;
+    return { ok: true, start: s.start, cur: s.cur, max: s.max };
+  }
+  function slSetRwd(arr, type, val) {
+    var t = 0;
+    if (type === 1) t = 1; else if (type === 12) t = 2; else if (type === 13) t = 3; else if (type === 11) t = 4; else if (type === 14) t = 5;
+    if (!arr[t]) arr[t] = [];
+    if (type < 10) arr[t].push(val);
+    else if (t > 3) { for (var i = 0; i < val.length; i++) arr[t].push(val[i]); }
+    else arr[t].push(val);
+  }
+  function slRowReward(S, row) {
+    var list = [[], [], [], [], [], []], items = [];
+    for (var k = 1; k <= 3; k++) {
+      var raw = row['award' + k];
+      if (!raw || String(raw) === '0') continue;
+      var t = String(raw).split('|').map(Number), v = ylRewardInfo(S, t);
+      if (v == null) continue;
+      slSetRwd(list, t[0], v); items.push({ type: t[0], val: v });
+    }
+    return { list: list, items: items };
+  }
+  function slRewardText(rwd) {
+    if (!rwd) return '';
+    var parts = [];
+    function sum(a) { var n = 0; for (var i = 0; i < (a || []).length; i++) if (a[i]) n += a[i]; return n; }
+    var s0 = sum(rwd[0]); if (s0 > 0) parts.push(s0 + '宗门贡献');
+    var s1 = sum(rwd[1]); if (s1 > 0) parts.push(s1 + '修为');
+    function merged(list, tbl) {
+      var by = {}, order = [];
+      (list || []).forEach(function (p) { if (!p) return; var id = p[0], num = p[1] || 0; if (by[id] == null) { by[id] = 0; order.push(id); } by[id] += num; });
+      order.forEach(function (id) { var it = tbl[id]; if (!it) return; var nm = itemStrCls(it.name, it.grade); if (by[id]) nm += '*' + by[id]; parts.push(nm); });
+    }
+    merged(rwd[2], D.lingc); merged(rwd[3], D.zhuc);
+    (rwd[4] || []).forEach(function (id) { if (id == null) return; var it = D.gong[id]; if (it) parts.push(itemStrCls(it.name, it.grade)); });
+    (rwd[5] || []).forEach(function (id) { if (id == null) return; var it = D.lingq[id]; if (it) parts.push(itemStrCls(it.name, it.grade)); });
+    return parts.join(' ');
+  }
+  function slRate(S) {
+    var s = slEnsure(S), p = power(S), fits = D.shilianFit[s.curId] || [];
+    for (var i = 0; i < fits.length; i++) {
+      var f = fits[i];
+      if (p >= f.power1 && p <= f.power2) return { rate: U.rnd(f.rate1, f.rate2) / 100, row: f };
+    }
+    return { rate: 0, row: null };
+  }
+  function slStage(S) { // 原版 WZongmensl.init + updateCurData
+    var s = slEnsure(S);
+    var totalText = slRewardText(s.rwd);
+    if (s.state !== 1 && s.state !== 2 && s.state !== 3) {
+      return { ok: true, state: s.state, cur: s.cur, max: s.max, curId: s.curId, row: null, content1: '', subRich: '', form: 0, reward: [[], [], [], [], [], []], rewardText: '', totalText: totalText, totalRwd: s.rwd, rate: 0, ratePct: 0, rateText: '' };
+    }
+    if (s.curId <= 0) {
+      var pool = D.shilian[String(s.cur)] || []; if (!pool.length) return { ok: false, msg: '试炼数据缺失' };
+      s.curId = U.pick(pool).id;
+    }
+    var row = slShilian(s.curId); if (!row) return { ok: false, msg: '试炼数据缺失' };
+    var rr = slRowReward(S, row);
+    if (s.state === 1) {
+      var local = JSON.parse(JSON.stringify(s.rwd));
+      rr.items.forEach(function (it) { slSetRwd(local, it.type, it.val); });
+      s.localRwd = local;
+    }
+    var r = s.state === 1 ? slRate(S) : { rate: 0, row: null }, pct = Math.round(100 * r.rate);
+    if (s.state === 1) s.curRate = r.rate;
+    var subRich = '', shou = null;
+    if (row.form === 1) {
+      shou = D.shou[row.shou_id] || null;
+      if (shou) subRich = '[' + KIND_TXT[shou.kind - 1] + '级' + PIN_TXT[shou.pin - 1] + ']' + itemStrCls(shou.name, shou.grade) + '幻象';
+    } else subRich = String(row.content2 || '');
+    return { ok: true, state: s.state, cur: s.cur, max: s.max, curId: s.curId, row: row, content1: String(row.content1 || ''), subRich: subRich, form: row.form, shou: shou, reward: rr.list, rewardText: slRewardText(rr.list), totalText: totalText, totalRwd: s.rwd, rate: r.rate, ratePct: pct, rateText: s.state === 1 ? ('成功率 ' + pct + '%') : '' };
+  }
+  function slNext(S) { // 原版 WZongmensl 的 btn_next 判定与结算
+    var s = slEnsure(S);
+    if (s.state !== 1) return { ok: false, msg: '当前无法闯关' };
+    var rate = typeof s.curRate === 'number' ? s.curRate : slRate(S).rate, win = Math.random() < rate; s.curRate = null;
+    if (win) {
+      if (s.localRwd) s.rwd = JSON.parse(JSON.stringify(s.localRwd));
+      s.cur += 1;
+      if (s.cur <= s.max) { s.curId = 0; s.state = 1; }
+      else { s.cur = s.max; s.state = 2; }
+    } else s.state = 3;
+    s.localRwd = null;
+    return { ok: true, win: win, state: s.state, cur: s.cur, max: s.max, curId: s.curId, rate: rate, ratePct: Math.round(100 * rate) };
+  }
+  function slGrant(S) { // 原版 WZongmensl3.getRwd
+    var s = slEnsure(S), rwd = s.rwd || [], got = { devote: 0, xiuwei: 0, lc: 0, zc: 0, gf: 0, lq: 0 };
+    function sum(a) { var n = 0; for (var i = 0; i < (a || []).length; i++) if (a[i]) n += a[i]; return n; }
+    var d0 = sum(rwd[0]); if (d0 > 0) { S.base.devote += d0; got.devote = d0; }
+    var d1 = sum(rwd[1]); if (d1 > 0) { S.base.xiuwei += d1; got.xiuwei = d1; }
+    (rwd[2] || []).forEach(function (p) { if (p) { addCl(S, 'lc', p[0], p[1]); got.lc += p[1] || 0; } });
+    (rwd[3] || []).forEach(function (p) { if (p) { addCl(S, 'zc', p[0], p[1]); got.zc += p[1] || 0; } });
+    (rwd[4] || []).forEach(function (id) { if (id != null) { addGong(S, id); got.gf++; } });
+    (rwd[5] || []).forEach(function (id) { if (id != null) { addLq(S, id); got.lq++; } });
+    return { ok: true, got: got, text: slRewardText(rwd) };
+  }
+  function slEnd(S) { // 原版 WZongmensl.btn_exit：日志 105 + 更新 maxlv + 重置 slInfo + endAct（扣 5 天、移除行动 925、可触发行动事件）
+    var s = slEnsure(S);
+    var e = s.cur - 1; if (s.state === 2) e = s.cur;
+    var v0 = s.start, v1 = e;
+    pushDialog(S, { key: 105, val: [v0, v1] });
+    if (s.maxlv < e) s.maxlv = e;
+    var maxlv = s.maxlv;
+    S.slInfo = slBlank(maxlv);
+    var a = slAction();
+    if (a) { S.actInfo.curAction = a; endAct(S, 5); }
+    return { ok: true, start: v0, end: v1, maxlv: maxlv, text: v0 > v1 ? '本次宗门试炼，未通过任何关卡' : (v0 === v1 ? '本次宗门试炼，通过第' + v0 + '关' : '本次宗门试炼，通过第' + v0 + '~' + v1 + '关') };
+  }
+
   /* ---------------- 玩家公开快照（在线排行榜/擂台/拜访等公共数据的最小集合；格式见 docs/snapshot-format.md） ---------------- */
   function publicSnapshot(S, extra) {
     extra = extra || {};
@@ -2124,6 +2268,7 @@
     pmhEnter: pmhEnter, pmhStage: pmhStage, pmhConfirm: pmhConfirm, pmhNext: pmhNext, pmhExit: pmhExit, pmhLuckyRate: pmhLuckyRate, pmhMax: pmhMax,BF_COST: BF_COST,
     ylBegin: ylBegin, ylCancel: ylCancel, ylInviteList: ylInviteList, ylInvite: ylInvite, ylOpen: ylOpen, ylMakeEvent: ylMakeEvent, ylPick: ylPick, ylSummary: ylSummary, ylEnd: ylEnd, ylRateRow: ylRateRow, ylEnsure: ylEnsure,
     mjEnsure: mjEnsure, mjSetData: mjSetData, mjListInfo: mjListInfo, mjEnter: mjEnter, mjEventType: mjEventType, mjPozInfo: mjPozInfo, mjPozRes: mjPozRes, mjBoxRes: mjBoxRes, mjPkInfo: mjPkInfo, mjPkRes: mjPkRes, mjEndEvent: mjEndEvent, mjFinish: mjFinish, mjCur: mjCur, mjRow: mjRow,
+    slEnsure: slEnsure, slResetMonth: slResetMonth, slRate: slRate, slRankInfo: slRankInfo, slBegin: slBegin, slStage: slStage, slNext: slNext, slGrant: slGrant, slEnd: slEnd, slRewardText: slRewardText,
     applyTufaChoice: applyTufaChoice, eventContent: eventContent, publicSnapshot: publicSnapshot,
     addGong: addGong, addLs: addLs, addLq: addLq, addCl: addCl, addDy: addDy,
     UNSUPPORTED: UNSUPPORTED

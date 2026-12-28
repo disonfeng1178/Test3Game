@@ -106,11 +106,19 @@ python3 -m http.server 8123
 - 行动入口：form 11（926，第 20 月起每 4 个月，0 天、`only_m`）→ 点击行动卡 `startMijing`：`state==0` 打开 `WMijing1` 秘境列表，`state>0`（中途刷新/重进）直接回到 `WMijing` 探索窗。
 - 界面：`WMijing1`（`本次可探索以下秘境`、3×2 卡片：秘境名/`XX初期及以上境界可进入`/`进入N天后关闭`/`进入` 按钮；已达境界可进、已探索显示灰色「已探索」、境界或天数不足按钮置灰；`btn_exit` 关闭列表）；`WMijing`（秘境图 + 4 方向按钮 + 事件历史滚动区 + `本次秘境探索已进行N/M天` + 状态横幅「被传送至秘境外 / 秘境已关闭 / 剩余战力为0 / 逃跑失败」+ `完成` 仅在结束时可用；state=4 点方向提示「本次战力已消耗完毕，请点击「完成」退出秘境」）；`WMijing2`（破阵：题目图 + 3 个答案按钮，点后回探索窗并追加结果）；`WMijing3`（开箱：左/右锁孔按钮，点后结算并追加结果）；`WMijing4`（遇怪/老怪/遭遇/遇险：名称、本次战力剩余、2 个选项所需战力或成功率、选项按钮，结算后追加结果）。
 - 自检：`test_engine.mjs` 新增秘境断言（列表 1~6 个、首个境界可达、境界不足不可进、进入不扣天并设置本次战力、事件类型 1~6、破阵答对加修为/推进天数、答错 state=2、开箱耗时 1 天发奖、遇怪选项战力区间、消耗战力成功/成功率成功/失败 state=5、战力不足 state=4、天数耗尽 state=3、完成移除 926 不扣天并保留列表、月初重置、行动池可出 926）；`og_audit.mjs` 扩到 121 个画面状态（秘境列表、进入探索、探索窗、破阵、破阵后、开箱、开箱后、遇怪、遇怪后、秘境已关闭、完成回大厅），0 违规 0 JS 异常。
-- 仍未复刻（按建议顺序继续）：宗门试炼（`WZongmensl*`）→ 藏宝阁（`WCangbaoge*`）→ 宗门产业（`WZongmenchanye*`）→ 深渊魔窟（`WSymk*`）→ 宗门禁地（`WZmjd*`）。
+
+**第十一轮已补：宗门试炼（`WZongmensl1` 开始 / `WZongmensl` 试炼 / `WZongmensl2` 结果 / `WZongmensl3` 奖励）**
+
+- 数据：`xxrs_shilian`（360 条，按关卡 `num` 1~90 分组：每关 4 个候选事件，字段 form=1 灵兽幻象（`shou_id`）/form=2 描述、`zm_lv`、`min_state`、`content1/content2`、`award1..3`）、`xxrs_shilian_fit`（2880 条，按 `shilian_id` 分组：每关战力区间 `power1..power2` 与成功率区间 `rate1..rate2`）。
+- 引擎（`slEnsure / slResetMonth / slRankInfo / slBegin / slStage / slNext / slGrant / slEnd / slRewardText / slRate`，`S.slInfo = {start, cur, max, rwd[6], curId, state, maxlv}`）：`slRankInfo` 按宗门等级与境界从 1~90 关中取可达最高关 `t`，可闯区间 `[max(1, maxlv-10), t]`；`slStage` 当前关随机事件与灵兽幻象/描述、本关奖励（换算修为后）+ 已累计奖励、按战力区间命中 `rate1..rate2` 随机成功率；`slNext` 按显示的成功率判定：胜把本关奖励并入 `rwd` 并进入下一关（超过上限 → state=2），败 → state=3；`slGrant` 发放 6 槽奖励（宗门贡献/修为/灵草/筑材/功法/灵器）；`slEnd` 写日志 105（通过关卡区间）、更新 `maxlv`、重置状态并扣 5 天 + 移除行动 925（rate 20% 可触发行动事件）。月初 `rollActions` 重置但保留 `maxlv`。
+- 行动入口：form 10（925，第 49 月起每 10 个月，耗时 5 天、`only_m`）→ 点击行动卡 `startZongmensl`：`state==0` 打开 `WZongmensl1` 开始窗；`state>0` 直接回到 `WZongmensl` 试炼窗。
+- 界面：`WZongmensl1`（本次试炼耗时 5 天、当前宗门等级、当前境界、本次可闯第 a~t 关、确定/关闭）；`WZongmensl`（第 N 关、事件 `content1` + 灵兽幻象`[X级X品]名字幻象`或描述、本关奖励、本次试炼累计奖励、成功率、`闯关`/`结束试炼`、已至本次最高关卡/闯关失败提示）；`WZongmensl2` 闯关失败结果弹窗；`WZongmensl3` 本次试炼奖励汇总弹窗（确定 → `slGrant`+`slEnd` 回大厅）。
+- 自检：`test_engine.mjs` 新增宗门试炼断言（可闯关区间 `[1,t]`、`slBegin`、`slStage` 概率与奖励、`slRate`、`slNext` 强制胜/败分支、连闯到上限 state=2、失败 state=3、`slStage` 在 state 2/3 仍返回当前关内容、`slGrant` 发奖、`slEnd` 日志 105/扣 5 天/移除 925/更新 maxlv/重置、月初重置保留 maxlv、行动池 90 月内可出现 925）；`og_audit.mjs` 扩到 129 个画面状态（宗门试炼开始、试炼主窗、一次闯关成功后的第 2 关、闯关失败弹窗、奖励结算窗、结算回大厅），0 违规 0 JS 异常。
+- 仍未复刻（按建议顺序继续）：藏宝阁（`WCangbaoge*`）→ 宗门产业（`WZongmenchanye*`）→ 深渊魔窟（`WSymk*`）→ 宗门禁地（`WZmjd*`）。
 
 **多人/社交玩法的实现方案**：见 [`docs/multiplayer-plan.md`](docs/multiplayer-plan.md)（拍卖会/擂台战/玄榜/仙道大会/拜访 的需求拆解、服务端/快照设计、TapTap 小游戏 H5 / TapTap 制造 / TapSDK 三条落地路线与对比）。
 
-**未复刻的原版玩法**：宗门试炼、藏宝阁、宗门产业、深渊魔窟、宗门禁地，以及天赐宝札/评价/内购等；已实现：藏经阁～宗门任务、NPC 交情/信件/突发事件、玄榜、擂台战、仙道大会、拜访、拍卖会、游历、秘境。
+**未复刻的原版玩法**：藏宝阁、宗门产业、深渊魔窟、宗门禁地，以及天赐宝札/评价/内购等；已实现：藏经阁～宗门任务、NPC 交情/信件/突发事件、玄榜、擂台战、仙道大会、拜访、拍卖会、游历、秘境、宗门试炼。
 
 ## 目录
 
@@ -135,7 +143,7 @@ tools/
   build_data.mjs      由 tools/source/tables.json 生成 data.js
   test_engine.mjs     规则引擎自检（通过）
   og_flow.mjs         无头 Chrome 交互自检 + 截图（创建→大厅→练功房→藏经阁→信息→破境→功法）
-  og_audit.mjs        文案/布局越界审计 + 逐屏截图（121 个状态，当前 0 违规）
+  og_audit.mjs        文案/布局越界审计 + 逐屏截图（129 个状态，当前 0 违规）
   shot.mjs            页面截图小工具
   source/             原版 xxrs_* 表、_CCSettings（ccsettings.json）、抽取脚本
 ```
@@ -146,7 +154,7 @@ tools/
 node tools/build_data.mjs       # 重建 data.js
 node tools/test_engine.mjs      # 规则引擎自检 + 24 个月模拟（通过）
 node tools/og_flow.mjs <截图目录>   # 真实浏览器点击整个流程（通过，无 JS 报错）
-node tools/og_audit.mjs <截图目录>  # 文案/布局自检：121 个画面状态，逐行检查文字是否越出节点盒/舞台（当前 0 违规）+ 每屏截图
+node tools/og_audit.mjs <截图目录>  # 文案/布局自检：129 个画面状态，逐行检查文字是否越出节点盒/舞台（当前 0 违规）+ 每屏截图
 node tools/prefab_export.mjs ...   # 重新生成 ui-prefabs.js（需要 APK 解包目录）
 ```
 

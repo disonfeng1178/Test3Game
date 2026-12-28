@@ -143,6 +143,11 @@ D.mijPkFit = groupBy(rows('mij_pk_fit'), (r) => r.pk_id);
 for (const k in D.mijPkFit) D.mijPkFit[k] = D.mijPkFit[k].map((r) => ({ id: r.id, pk_id: r.pk_id, type: r.type, name: r.name, power1: r.power1, power2: r.power2, day: r.day, rate: r.rate, award: r.award, content1: r.content1, content2: r.content2 }));
 D.mijBox = groupBy(rows('mij_box'), (r) => r.mij_grade);
 for (const k in D.mijBox) D.mijBox[k] = D.mijBox[k].map((r) => ({ id: r.id, mij_grade: r.mij_grade, award: r.award, rate1: r.rate1, rate2: r.rate2 }));
+// 宗门试炼：xxrs_shilian 按 num(关卡) 分组；xxrs_shilian_fit 按 shilian_id 分组
+D.shilian = groupBy(rows('shilian'), (r) => r.num);
+for (const k in D.shilian) D.shilian[k] = D.shilian[k].map((r) => ({ id: r.id, min_state: r.min_state, num: r.num, form: r.form, zm_lv: r.zm_lv, content1: r.content1, content2: r.content2, shou_id: r.shou_id, award1: r.award1, award2: r.award2, award3: r.award3 }));
+D.shilianFit = groupBy(rows('shilian_fit'), (r) => r.shilian_id);
+for (const k in D.shilianFit) D.shilianFit[k] = D.shilianFit[k].map((r) => ({ id: r.id, shilian_id: r.shilian_id, power1: r.power1, power2: r.power2, rate1: r.rate1, rate2: r.rate2 }));
 
 const js = '// 自动生成: node tools/build_data.mjs (数据来源 tools/source/tables.json)\nwindow.GAME_DATA = ' + JSON.stringify(D) + ';\n';
 writeFileSync(join(here, '../data.js'), js);

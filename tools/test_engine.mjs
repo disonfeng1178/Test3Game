@@ -778,4 +778,62 @@ console.log(`24个月模拟: 境界=${D.states[S5.base.state - 1].name} 战力=$
   console.log('秘境 OK：列表/破阵/开箱/遭遇/失败分支/完成与重置正常');
 }
 
+// ===== 宗门试炼：可闯关范围 / 开始 / 闯关成败 / 领奖 / 结束 / 重置 =====
+{
+  const SS = E.newState(); E.confirmCandidate(SS, E.rollCandidates(SS)[0], { linggen: 1101, modOn: false });
+  SS.base.zmlv = 1; SS.zm.zmlv = 1; SS.base.state = 13; SS.actInfo.totalDays = 30; SS.actInfo.actList = [925]; SS.actInfo.curAction = null;
+  const ri = E.slRankInfo(SS);
+  assert.ok(ri.ok && ri.zmlvText.indexOf('当前宗门 1级') >= 0 && ri.stateRich.indexOf('color') >= 0, '试炼开始窗文案');
+  assert.ok(ri.a === 1 && ri.rankText === '本次可闯第1~' + ri.t + '关' && ri.t >= 1, '可闯关范围 ' + ri.rankText);
+  const b = E.slBegin(SS);
+  assert.ok(b.ok && SS.slInfo.state === 1 && SS.slInfo.cur === SS.slInfo.start && SS.slInfo.max === ri.t && SS.slInfo.curId === 0, '开始试炼');
+  assert.equal(SS.actInfo.curAction.id, 925, '开始试炼设为当前行动');
+  assert.equal(SS.actInfo.totalDays, 30, '开始试炼不扣天');
+  const st1 = withRandom(0, () => E.slStage(SS));
+  assert.ok(st1.ok && st1.row && st1.content1 && st1.rewardText && st1.rateText.indexOf('成功率') === 0, '试炼关卡数据与成功率');
+  assert.ok(SS.slInfo.curId > 0 && SS.slInfo.localRwd && st1.reward.length === 6, '选定关卡并入账 localRwd');
+  const pr = withRandom(0, () => E.slRate(SS));
+  assert.ok(pr.rate >= 0 && pr.rate <= 1, '成功率 0..1');
+  E.slStage(SS); SS.slInfo.curRate = 1;
+  const local1 = JSON.parse(JSON.stringify(SS.slInfo.localRwd));
+  const n1 = E.slNext(SS);
+  assert.ok(n1.ok && n1.win && SS.slInfo.cur === b.cur + 1 && JSON.stringify(SS.slInfo.rwd) === JSON.stringify(local1), '闯关成功：本关奖励入账、关数 +1');
+  if (n1.state === 1) assert.equal(SS.slInfo.curId, 0, '下一关重新选关');
+  let guard = 0;
+  while (SS.slInfo.state === 1 && guard++ < 140) { E.slStage(SS); SS.slInfo.curRate = 1; E.slNext(SS); }
+  assert.ok(SS.slInfo.state === 2 && SS.slInfo.cur === SS.slInfo.max, '闯至最高关 state=2');
+  const st2 = E.slStage(SS);
+  assert.ok(st2.ok && st2.row && st2.content1 && st2.rateText === '' && st2.rewardText, 'state=2 仍显示当前关内容且无成功率');
+  const xw0 = SS.base.xiuwei, dv0 = SS.base.devote;
+  const gr = E.slGrant(SS);
+  assert.ok(gr.ok && SS.base.xiuwei >= xw0 && SS.base.devote >= dv0, '领取试炼奖励入包');
+  const end = E.slEnd(SS);
+  assert.ok(end.ok && SS.actInfo.totalDays === 25 && !SS.actInfo.actList.includes(925) && SS.actInfo.curAction === null, '结束试炼：扣 5 天、移除行动');
+  assert.ok(SS.slInfo.state === 0 && SS.slInfo.cur === 0 && SS.slInfo.maxlv === end.maxlv && end.maxlv === ri.t, '结束重置 slInfo 并保留 maxlv');
+  const dl = SS.dialog[SS.dialog.length - 1];
+  assert.ok(dl.key === 105 && dl.val[0] === 1 && dl.val[1] === end.maxlv && end.text.indexOf('通过第') >= 0, '宗门试炼日志 105');
+  // 失败流程
+  const SF = E.newState(); E.confirmCandidate(SF, E.rollCandidates(SF)[0], { linggen: 1101, modOn: false });
+  SF.base.zmlv = 1; SF.zm.zmlv = 1; SF.base.state = 13; SF.actInfo.totalDays = 30; SF.actInfo.actList = [925]; SF.actInfo.curAction = null;
+  E.slBegin(SF); withRandom(0, () => E.slStage(SF));
+  SF.slInfo.curRate = 0;
+  const nf = E.slNext(SF);
+  assert.ok(nf.ok && nf.win === false && SF.slInfo.state === 3 && SF.slInfo.cur === SF.slInfo.start, '闯关失败 state=3，关数不变');
+  const stf = E.slStage(SF);
+  assert.ok(stf.ok && stf.row && stf.content1 && stf.rateText === '', '失败后仍显示当前关内容');
+  assert.equal(SF.slInfo.rwd[0].length + SF.slInfo.rwd[1].length + SF.slInfo.rwd[2].length + SF.slInfo.rwd[3].length + SF.slInfo.rwd[4].length + SF.slInfo.rwd[5].length, 0, '失败关奖励不入账');
+  const endF = E.slEnd(SF);
+  assert.ok(endF.ok && endF.end === 0 && endF.maxlv === 0 && endF.text.indexOf('未通过任何关卡') >= 0, '未过关心得日志');
+  assert.equal(SF.actInfo.totalDays, 25, '失败结束也扣 5 天');
+  SF.slInfo.maxlv = 7; SF.slInfo.state = 1;
+  E.rollActions(SF);
+  assert.ok(SF.slInfo.state === 0 && SF.slInfo.maxlv === 7, '新月份重置试炼但保留 maxlv');
+  // 行动池：宗门等级 >=1 且第 49 月起能抽到 925
+  let has925 = false; const SP = E.newState(); E.confirmCandidate(SP, E.rollCandidates(SP)[0], { linggen: 1101, modOn: false });
+  SP.base.zmlv = 1;
+  for (let m = 0; m < 90; m++) { SP.base.gameTime++; E.rollActions(SP); if (SP.actInfo.actList.includes(925)) { has925 = true; break; } }
+  assert.ok(has925, '行动池在解锁后可出现宗门试炼(925)');
+  console.log('宗门试炼 OK：可闯关 ' + ri.rankText + '；最高关 ' + end.maxlv + '；扣 5 天与重置正常');
+}
+
 console.log('\n全部引擎自检通过 ✔');
