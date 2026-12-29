@@ -78,15 +78,42 @@
   function loadSave() { try { var raw = localStorage.getItem(KEY); if (raw) { var s = JSON.parse(raw); if (s && s.v === 1 && s.base && s.base.isInit) return s; } } catch (e) { } return null; }
 
   /* ---------------- 通用弹窗（原版 PActRes） ---------------- */
+  function _stageSc() { try { return (document.querySelector('.og-stage').getBoundingClientRect().width / 750) || 1; } catch (e) { return 1; } }
+  function _shrinkVis(vis, maxW, minFs) {
+    if (!vis) return;
+    var sp = spanOf(vis); if (!sp) return;
+    try { var rg = document.createRange(); rg.selectNodeContents(sp); if (rg.getClientRects().length > 1) return; } catch (e) { return; }
+    var sc = _stageSc(), fs = parseFloat(getComputedStyle(sp).fontSize) || 32;
+    for (var i = 0; i < 6; i++) {
+      var w = sp.getBoundingClientRect().width / sc;
+      if (!w || w <= maxW || fs <= minFs) break;
+      fs = Math.max(minFs, Math.floor(fs * maxW / w));
+      sp.style.fontSize = fs + 'px'; vis.style.fontSize = fs + 'px';
+    }
+  }
+  function fixActRes(h) {
+    var lv = labelNode(h.find('New Label'));
+    if (lv) { lv.style.fontSize = '36px'; _shrinkVis(lv, 280, 20); }
+    var rt = richNode(h.find('richText_clone'));
+    if (!rt) return;
+    rt.style.top = '50%'; rt.style.bottom = 'auto'; rt.style.transform = 'translateY(-50%)'; rt.style.marginTop = '7px'; rt.style.height = '150px';
+    rt.style.display = 'flex'; rt.style.alignItems = 'center'; rt.style.justifyContent = 'center';
+    var rsp = spanOf(rt);
+    if (rsp) {
+      var H = rsp.getBoundingClientRect().height / _stageSc();
+      if (H > 152) { var nfs = Math.max(18, Math.floor((parseFloat(getComputedStyle(rsp).fontSize) || 26) * 150 / H)); rsp.style.fontSize = nfs + 'px'; rt.style.fontSize = nfs + 'px'; }
+    }
+  }
   function msg(title, html, opts) {
     opts = opts || {};
     var h = addLayer('PActRes');
     h.setText('New Label', title);
     var tl = h.find('New Label'); tl.style.left = '-300px'; tl.style.width = '600px';
     var rt = richNode(h.find('richText_clone'));
-    rt.style.top = '0px'; rt.style.bottom = 'auto'; rt.style.height = '150px'; rt.style.display = 'flex'; rt.style.alignItems = 'center'; rt.style.justifyContent = 'center';
+    /*fixActRes*/ void 0;
     var rsp = spanOf(rt); rsp.style.width = '100%'; rsp.style.textAlign = 'center';
     rsp.innerHTML = UI.richToHtml(html);
+    fixActRes(h);
     h.hide('btn_vedio');
     if (opts.btnText) spanOf(labelNode(h.find('btn_exit/Label'))).textContent = opts.btnText;
     h.on('btn_exit', function () { removeLayer(h); if (opts.onClose) opts.onClose(); });
@@ -98,9 +125,10 @@
     h.setText('New Label', title);
     var tl = h.find('New Label'); tl.style.left = '-300px'; tl.style.width = '600px';
     var rt = richNode(h.find('richText_clone'));
-    rt.style.top = '0px'; rt.style.bottom = 'auto'; rt.style.height = '150px'; rt.style.display = 'flex'; rt.style.alignItems = 'center'; rt.style.justifyContent = 'center';
+    /*fixActRes*/ void 0;
     var rsp2 = spanOf(rt); rsp2.style.width = '100%'; rsp2.style.textAlign = 'center';
     rsp2.innerHTML = UI.richToHtml(html);
+    fixActRes(h);
     function setBtn(btn, label, mul) {
       var el = h.find(btn); if (!el) return;
       if (mul) { var lm = q(el, 'label_mul'); if (lm) elText(lm, mul, mul); if (lm) lm.style.display = ''; var z = q(el, 'zjt02'); if (z) z.style.display = ''; }
@@ -402,18 +430,37 @@
 
   function renderDialog(h) {
     var content = h.find('node_dialog/New ScrollView/view/content');
+    if (!content) return;
     content.innerHTML = '';
-    var tpl = h.find('richText_clone'); if (!tpl) return; // 原版对话框行模板（VHall.js 的 richText_clone）
+    content.dataset.manual = '1'; content.style.top = '0px'; content.style.bottom = 'auto'; content.style.left = '0px';
+    var tpl = h.find('richText_clone'); if (!tpl) return;
     var lines = S.dialog.map(dialogLine).filter(Boolean);
-    var show = lines.slice(-2);
-    show.forEach(function (line, i) {
-      var el = tpl.cloneNode(true); el.style.display = '';
-      el.style.left = '0px'; el.style.right = 'auto'; el.style.bottom = 'auto'; el.style.top = (i * 34) + 'px'; el.style.width = '700px'; el.style.whiteSpace = 'normal'; el.style.height = '34px';
+    var show = lines.slice(-4);
+    var view = h.find('node_dialog/New ScrollView/view');
+    content.dataset.manual = '1'; content.style.top = '8px'; content.style.bottom = 'auto'; content.style.left = '0px'; content.style.right = 'auto'; content.style.transform = 'none';
+    var sc = 1; try { sc = (h.stage.getBoundingClientRect().width / 750) || 1; } catch (e) { }
+    var y = 0;
+    show.forEach(function (line) {
+      var el = tpl.cloneNode(true);
+      el.style.display = ''; el.style.position = 'absolute'; el.style.left = '0px'; el.style.right = 'auto'; el.style.bottom = 'auto';
+      el.style.top = y + 'px'; el.style.width = '700px'; el.style.height = 'auto'; el.style.whiteSpace = 'normal';
       var rvl = richNode(el) || labelNode(el);
-      rvl.style.whiteSpace = 'normal'; rvl.style.height = 'auto';
-      spanOf(rvl).innerHTML = UI.richToHtml(line); spanOf(rvl).style.whiteSpace = 'normal';
+      if (rvl) { rvl.style.whiteSpace = 'normal'; rvl.style.height = 'auto'; rvl.style.transform = 'none'; rvl.style.top = '0px'; }
+      var sp = rvl ? spanOf(rvl) : null;
+      if (sp) { sp.innerHTML = UI.richToHtml(line); sp.style.whiteSpace = 'normal'; }
       content.appendChild(el);
+      var lh = 34;
+      if (sp) { var hh = sp.getBoundingClientRect().height / sc; if (hh > 0) lh = Math.max(30, Math.ceil(hh) + 4); }
+      el.style.top = y + 'px'; el.style.height = lh + 'px'; el.style.transform = 'none'; if (rvl) rvl.style.height = lh + 'px';
+      el._lh = lh;
+      y += lh + 4;
     });
+    while (content.children.length > 1 && y > 124) { var f0 = content.firstChild; y -= ((f0._lh || 34) + 4); f0.remove(); }
+    var ty = 0;
+    for (var ci = 0; ci < content.children.length; ci++) { var ce = content.children[ci]; ce.style.top = ty + 'px'; ty += (ce._lh || 34) + 4; }
+    y = ty;
+    content.style.height = Math.max(132, y) + 'px';
+    if (view) { view.style.height = '132px'; view.style.top = '0px'; view.style.bottom = 'auto'; view.style.transform = 'none'; view.style.overflowY = 'hidden'; view.style.overflowX = 'hidden'; try { view.scrollTop = 0; } catch (e) { } }
   }
 
   /* ---------------- 天数选择弹窗 ---------------- */
@@ -722,8 +769,9 @@
     h.setText('New Label', title);
     var tl = h.find('New Label'); tl.style.left = '-300px'; tl.style.width = '600px';
     var rt = richNode(h.find('richText_clone'));
-    rt.style.top = '0px'; rt.style.bottom = 'auto'; rt.style.height = '150px'; rt.style.display = 'flex'; rt.style.alignItems = 'center'; rt.style.justifyContent = 'center';
+    /*fixActRes*/ void 0;
     var sp = spanOf(rt); sp.style.width = '100%'; sp.style.textAlign = 'center'; sp.innerHTML = UI.richToHtml(text);
+    fixActRes(h);
     var vd = h.find('btn_vedio');
     spanOf(labelNode(q(h.find('btn_exit'), 'Label'))).textContent = '取 消';
     spanOf(labelNode(q(vd, 'Label'))).textContent = '确 定';
@@ -1116,6 +1164,7 @@
   /* ---------------- 受伤 WHurt ---------------- */
   function winHurt() {
     var h = addLayer('WHurt');
+    var wrap = document.createElement('div'); wrap.dataset.dynwrap = '1'; wrap.style.cssText = 'position:absolute;left:0;top:0;width:750px;height:1334px;pointer-events:none;'; h.stage.appendChild(wrap);
     var names = ['', '轻伤', '重伤', '致命伤'], pct = ['', 30, 50, 70], days = ['', 1, 2, 4], pills = ['', 45001, 45002, 45003], pn = ['', '回春丹', '还元丹', '九阳还魂丹'];
     var tpl = h.find('node_clone').cloneNode(true); h.hide('node_clone');
     var sel = null;
@@ -1124,7 +1173,7 @@
       setLabel(h.find('label_state'), st > 0 ? '受到' + names[st] : '当前未受伤');
       setLabel(h.find('label_text'), st > 0 ? '战力削减为原来的' + pct[st] + '%，' + days[st] + '个月后恢复' : '');
       setLabel(h.find('label_text2'), st > 0 ? '使用' + pn[st] + '可立即恢复伤势' : '');
-      Array.prototype.slice.call(h.root.querySelectorAll('[data-dyn="1"]')).forEach(function (e) { e.remove(); });
+      Array.prototype.slice.call(wrap.querySelectorAll('[data-dyn="1"]')).forEach(function (e) { e.remove(); });
       if (st <= 0) { h.hide('btn_confirm'); return; }
       var cands = [];
       for (var k = st; k <= 3; k++) { var id = pills[k]; if (S.dy[id] && S.dy[id].num > 0) cands.push(id); }
@@ -1132,22 +1181,22 @@
       cands.forEach(function (id, idx) {
         var d = E.danyInfo(id), num = S.dy[id].num;
         var el = tpl.cloneNode(true); el.style.display = ''; el.dataset.dyn = '1';
-        el.style.left = ((idx - (cands.length - 1) / 2) * 180 - 75) + 'px'; el.style.bottom = '120px'; el.style.top = 'auto';
+        el.style.left = (375 + (idx - (cands.length - 1) / 2) * 156 - 94) + 'px'; el.style.top = '700px'; el.style.bottom = 'auto'; el.style.transform = 'scale(0.72)'; el.style.transformOrigin = 'top center'; el.style.width = '188px'; el.style.height = '98px'; el.style.position = 'absolute';
         el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer';
-        el.style.filter = sel === id ? 'drop-shadow(0 0 8px #ffd27a)' : '';
+        el.style.boxShadow = sel === id ? 'inset 0 0 0 2px #d9a84e' : ''; el.style.borderRadius = '12px';
         setRich(el.querySelector('[data-name="label_name"]'), itemStr(d.name, d.grade));
         setLabel(el.querySelector('[data-name="label_num"]'), num + '枚');
         el.addEventListener('click', function () { sel = id; render(); });
-        h.root.appendChild(el);
+        wrap.appendChild(el);
       });
       var btn = h.find('btn_confirm'); btn.style.opacity = cands.length ? 1 : 0.5;
     }
     h.on('btn_confirm', function () {
       if (!sel) return msg('提示', '没有可用的疗伤丹');
       var r = E.healDany(S, sel); if (!r.ok) return msg('提示', r.msg);
-      save(); refreshHall(); msg('提示', r.msg, { onClose: function () { removeLayer(h); } });
+      save(); refreshHall(); msg('提示', r.msg, { onClose: function () { wrap.remove(); removeLayer(h); } });
     });
-    h.on('btn_over', function () { removeLayer(h); });
+    h.on('btn_over', function () { wrap.remove(); removeLayer(h); });
     render();
     return h;
   }
@@ -1155,7 +1204,7 @@
   /* ================= 各行动专属原版窗口 ================= */
   function relayout(h) { try { UI.applyLayouts(h.stage); UI.fitShrink(h.stage); } catch (e) { } }
   // 事件行 Label 的 prefab 占位盒很窄（如 196×40），原版靠自动扩节点显示长句；这里把节点盒加宽并保持居中，避免被过度缩字
-  function widen(el, w) { if (!el) return; el.style.width = w + 'px'; el.style.left = '50%'; el.style.marginLeft = (-w / 2) + 'px'; }
+  function widen(el, w) { if (!el) return; el.style.width = w + 'px'; el.style.left = '50%'; el.style.marginLeft = (-w / 2) + 'px'; var _el = el, _w = w; requestAnimationFrame(function () { _shrinkVis(labelNode(_el) || richNode(_el), _w - 20, 18); }); }
   // 还原 prefab 编辑态位置并停用该节点上的布局器（用于原版“子节点靠编辑器手摆、布局器只会横向重排”的小部件）
   function restoreAuthored(el) {
     if (!el || !el._base) return;
