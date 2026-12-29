@@ -133,3 +133,25 @@ input[type=range] { outline: none; }
 .hall-c [data-path="VHall/node_top/node_state/New RichText"] span {
   text-shadow: 0 1px 2px rgba(6,32,44,.85), 0 0 6px rgba(6,32,44,.35) !important;
 }
+/* B 明亮彩绘推广 1：主页对话框暖调提亮 + 投影，与蓝天底衔接 */
+.hall-b [data-path="VHall/node_dialog/New ScrollView"] > .og-sprite {
+  filter: sepia(.28) brightness(1.05) saturate(1.05) !important;
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(8,47,66,.28);
+}
+.hall-b [data-path="VHall/node_down"]::before {
+  content: ""; position: absolute; left: -6px; right: -6px; top: -14px; bottom: -30px;
+  background: linear-gradient(to bottom, rgba(7,54,74,0), rgba(7,54,74,.30) 55%, rgba(7,54,74,.42));
+  border-radius: 24px; pointer-events: none;
+}
+/* B 明亮彩绘推广 2：练功房/藏经阁/探索大底板与内板转暖纸色（保留原纹理描边） */
+[data-path="WLiangf/ixd03"] > .og-sprite > img,
+[data-path="WCangjg/ixd03"] > .og-sprite > img,
+[data-path="WLocal/ixd03"] > .og-sprite > img {
+  filter: sepia(.34) saturate(1.08) brightness(1.02) !important;
+}
+[data-path="WLiangf/ixk05"] > .og-sprite,
+[data-path="WCangjg/ixk05"] > .og-sprite,
+[data-path="WLocal/ixk05"] > .og-sprite {
+  filter: sepia(.22) brightness(1.03) !important;
+}
