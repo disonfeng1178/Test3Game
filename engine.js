@@ -58,6 +58,7 @@
       mjInfo: { mjList: [], state: 0, event: [], day: 0, days: 0, idx: 0, power: 0, pk: null, poz: null },
       slInfo: { start: 0, cur: 0, max: 0, rwd: [[], [], [], [], [], []], curId: 0, state: 0, maxlv: 0 },
       cbgInfo: { rwd: [], count: -1, isVideo: false },
+      cyInfo: null,
       gf: { list: [], first: false, power: 0 },
       ls: { list: [], power: 0, point: 0, add: 0 },
       lq: { list: [], power: 0 },
@@ -196,6 +197,7 @@
     S.mjInfo = mjBlank(); // 原版：新月份重置秘境（initMjInfo）
     S.slInfo = slResetMonth(S); // 原版：新月份重置宗门试炼（initSlInfo，保留 maxlv）
     S.cbgInfo = { rwd: [], count: -1, isVideo: false }; // 原版：新月份重置藏宝阁（cbgInfo.count = -1）
+    S.cyInfo = null;
     var picked = [], locked = null;
     for (var l = 0; l <= b.zmlv; l++) {
       var rows = D.actions.filter(function (a) { return a.zm_level === l; });
@@ -791,7 +793,6 @@
 
   /* ---------------- 行动入口 ---------------- */
   var UNSUPPORTED = {
-    14: '宗门产业',
     16: '深渊魔窟', 17: '宗门禁地'
   };
 
@@ -2281,6 +2282,70 @@
     return { ok: true, text: txt };
   }
 
+  /* ---------------- 宗门产业（WZongmenchanye 主窗 / WZongmenchanye1 结果；xxrs_zmcy） ---------------- */
+  function cyAction() { return D.actions.filter(function (x) { return x.form === 14; })[0] || null; }
+  function cyRow(id) {
+    for (var k in D.zmcy) { var a = D.zmcy[k] || []; for (var i = 0; i < a.length; i++) if (a[i].id === id) return a[i]; }
+    return null;
+  }
+  function cyRate(S, multiple) { // 原版 getCurRate：min(1, floor(100 * 战力 / (境界标准战力 * 倍率)) / 100)
+    var st = stRow(S) || { power: 1 };
+    var base = st.power || 1;
+    var r = power(S) / (base * (multiple || 1));
+    r = Math.floor(100 * r) / 100;
+    if (r > 1) r = 1;
+    return r;
+  }
+  function cyCur(S) {
+    var c = S.cyInfo; if (!c) return null;
+    var row = cyRow(c.id); if (!row) return null;
+    var pct = Math.round(100 * c.rate);
+    return { ok: true, id: c.id, row: row, event: row.event, labor: row.labor, multiple: row.multiple, award: row.award, rate: c.rate, ratePct: pct, rateText: '成功率' + pct + '%', day: c.day };
+  }
+  function cyBegin(S) { // WZongmenchanye.init：按当前职位抽一条产业事件
+    var zhiwei = S.base.zhiwei || 1;
+    var pool = D.zmcy[zhiwei] || D.zmcy[String(zhiwei)];
+    if (!pool || !pool.length) { S.cyInfo = null; return { ok: false, msg: '宗门产业数据缺失' }; }
+    var row = U.pick(pool);
+    var rate = cyRate(S, row.multiple);
+    var a = cyAction();
+    S.cyInfo = { id: row.id, rate: rate, day: a ? a.days : 3 };
+    return cyCur(S);
+  }
+  function cyFight(S) { // 原版 getRwd：Math.random() < 成功率 + 气运(4)加成
+    var c = S.cyInfo; if (!c) return { ok: false, msg: '请先开始宗门产业' };
+    var row = cyRow(c.id); if (!row) return { ok: false, msg: '宗门产业数据缺失' };
+    var win = Math.random() < c.rate + luckyRate(S, 4);
+    var data = null;
+    if (win) {
+      var aw = String(row.award).split('|').map(Number);
+      data = [ylRewardInfo(S, aw), U.rnd(row.salary1, row.salary2)];
+    }
+    return { ok: true, win: win, data: data, id: c.id, row: row, rate: c.rate, ratePct: Math.round(100 * c.rate) };
+  }
+  function cySettle(S, win, data) { // 原版 actBack：日志 16 + 贡献/月俸 + endAct(day)
+    var c = S.cyInfo; if (!c) return { ok: false, msg: '没有进行中的宗门产业' };
+    var row = cyRow(c.id); if (!row) return { ok: false, msg: '宗门产业数据缺失' };
+    var d = row.event + '，' + row.labor + (win ? '成功，' : '失败，');
+    var got = 0, sal = 0;
+    if (win) {
+      got = Number(data && data[0]) || 0; sal = Number(data && data[1]) || 0;
+      S.base.devote += got; S.base.cysalary = (S.base.cysalary || 0) + sal;
+      d += '宗门贡献+' + got + '，月俸+' + sal;
+    } else d += '请提升战力增加成功率';
+    pushDialog(S, { key: 16, val: d });
+    var day = c.day || 3; S.cyInfo = null;
+    var a = cyAction(); if (a && S.actInfo.actList.indexOf(a.id) >= 0) S.actInfo.curAction = a;
+    endAct(S, day);
+    return { ok: true, text: d, devote: got, salary: sal, day: day };
+  }
+  function cySkip(S) { // 原版 lay_btn/btn_end：day=0 → endAct(0)（移除行动 929，不扣天）
+    S.cyInfo = null;
+    var a = cyAction(); if (a && S.actInfo.actList.indexOf(a.id) >= 0) S.actInfo.curAction = a;
+    endAct(S, 0);
+    return { ok: true };
+  }
+
   /* ---------------- 玩家公开快照（在线排行榜/擂台/拜访等公共数据的最小集合；格式见 docs/snapshot-format.md） ---------------- */
   function publicSnapshot(S, extra) {
     extra = extra || {};
@@ -2334,6 +2399,7 @@
     mjEnsure: mjEnsure, mjSetData: mjSetData, mjListInfo: mjListInfo, mjEnter: mjEnter, mjEventType: mjEventType, mjPozInfo: mjPozInfo, mjPozRes: mjPozRes, mjBoxRes: mjBoxRes, mjPkInfo: mjPkInfo, mjPkRes: mjPkRes, mjEndEvent: mjEndEvent, mjFinish: mjFinish, mjCur: mjCur, mjRow: mjRow,
     slEnsure: slEnsure, slResetMonth: slResetMonth, slRate: slRate, slRankInfo: slRankInfo, slBegin: slBegin, slStage: slStage, slNext: slNext, slGrant: slGrant, slEnd: slEnd, slRewardText: slRewardText,
     cbgEnsure: cbgEnsure, cbgPos: cbgPos, cbgConfirm: cbgConfirm, cbgDraw: cbgDraw, cbgVideo: cbgVideo, cbgEnd: cbgEnd, cbgAction: cbgAction,
+    cyAction: cyAction, cyBegin: cyBegin, cyCur: cyCur, cyFight: cyFight, cySettle: cySettle, cySkip: cySkip, cyRow: cyRow,
     applyTufaChoice: applyTufaChoice, eventContent: eventContent, publicSnapshot: publicSnapshot,
     addGong: addGong, addLs: addLs, addLq: addLq, addCl: addCl, addDy: addDy,
     UNSUPPORTED: UNSUPPORTED

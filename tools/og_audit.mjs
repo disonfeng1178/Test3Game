@@ -414,6 +414,14 @@ try {
   await click('btn_over'); await sleep(240);
   await click('btn_next'); await sleep(300); await audit('98-cangbaoge-after'); await shot('98-cangbaoge-after');
 
+  // ===== 宗门产业：主窗 / 无视 / 成功(×3) / 失败 =====
+  await openAudit('Zongmenchanye'); await audit('99-zongmenchanye'); await shot('99-zongmenchanye');
+  await click('btn_end'); await sleep(280); await audit('99b-zongmenchanye-skip'); await shot('99b-zongmenchanye-skip');
+  await openAudit('Zongmenchanye1'); await audit('100-zongmenchanye-win'); await shot('100-zongmenchanye-win');
+  await click('btn_video'); await sleep(280); await audit('100b-zongmenchanye-video'); await shot('100b-zongmenchanye-video');
+  await openAudit('ZongmenchanyeLose'); await audit('101-zongmenchanye-lose'); await shot('101-zongmenchanye-lose');
+  await click('btn_confirm'); await sleep(280); await audit('102-zongmenchanye-after'); await shot('102-zongmenchanye-after');
+
   // 输出报告
   let total = 0;
   for (const tag in report) {

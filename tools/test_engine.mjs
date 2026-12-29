@@ -894,4 +894,51 @@ console.log(`24个月模拟: 境界=${D.states[S5.base.state - 1].name} 战力=$
   console.log('藏宝阁 OK：首次扣 5 天/重复入包/满阶折算仙玉/视频+2/日志 15');
 }
 
+// ===== 宗门产业：成功率 / 成功·失败结算 / 无视 / 月重置 / 行动池 =====
+{
+  const SC = E.newState(); E.confirmCandidate(SC, E.rollCandidates(SC)[0], { linggen: 1101, modOn: false });
+  SC.base.zhiwei = 1; SC.zm.zmlv = 1; SC.base.state = 13;
+  SC.actInfo.totalDays = 30; SC.actInfo.actList = [929]; SC.actInfo.curAction = null;
+  const info = withRandom(0, () => E.cyBegin(SC));
+  assert.ok(info.ok && info.id === 1 && info.event === '本门发现三亩灵田' && info.labor === '独自强行霸占', '宗门产业随机事件(1号灵田)');
+  assert.ok(info.rate > 0 && info.rate <= 1 && /^成功率\d+%$/.test(info.rateText), '成功率 0..1 与文本');
+  const cyRateExpect = Math.min(1, Math.floor(100 * E.power(SC) / (E.stRow(SC).power * 2)) / 100);
+  assert.ok(Math.abs(info.rate - cyRateExpect) < 1e-9, '成功率公式与战力/境界标准战力/multiple 匹配');
+  assert.equal(SC.cyInfo.id, 1, 'cyInfo 记录当前产业');
+  const fr = withRandom(0, () => E.cyFight(SC));
+  assert.ok(fr.ok && fr.win === true && Array.isArray(fr.data), '强制成功');
+  assert.equal(fr.data[0], 1, '奖励值 dealRewardInfo2(5|1|0|100) = 1');
+  assert.ok(fr.data[1] >= 35 && fr.data[1] <= 50, '月俸在 salary1..salary2');
+  const dv0 = SC.base.devote || 0, cs0 = SC.base.cysalary || 0, td0 = SC.actInfo.totalDays;
+  const st = E.cySettle(SC, true, [1, 35]);
+  assert.ok(st.ok && SC.base.devote === dv0 + 1 && SC.base.cysalary === cs0 + 35, '成功加宗门贡献与月俸累计');
+  assert.ok(SC.actInfo.totalDays === td0 - 3 && !SC.actInfo.actList.includes(929), '结算扣 3 天并移除行动 929');
+  const dlg1 = SC.dialog[SC.dialog.length - 1];
+  assert.ok(dlg1 && dlg1.key === 16 && dlg1.val === '本门发现三亩灵田，独自强行霸占成功，宗门贡献+1，月俸+35', '日志 16 文案');
+  assert.ok(SC.actInfo.curAction === null && SC.cyInfo === null, '结算后清空 cyInfo/curAction');
+
+  withRandom(0, () => E.cyBegin(SC)); SC.cyInfo.rate = 0; SC.base.lucky = 0;
+  SC.actInfo.totalDays = 30; SC.actInfo.actList = [929]; SC.actInfo.curAction = null;
+  const fl = withRandom(0.5, () => E.cyFight(SC));
+  assert.ok(fl.ok && fl.win === false && fl.data === null, '成功率 0 必败');
+  const dv1 = SC.base.devote, cs1 = SC.base.cysalary;
+  const sl = E.cySettle(SC, false, null);
+  assert.ok(sl.ok && SC.base.devote === dv1 && SC.base.cysalary === cs1, '失败不发奖');
+  assert.ok(sl.text === '本门发现三亩灵田，独自强行霸占失败，请提升战力增加成功率', '失败文案');
+  assert.ok(!SC.actInfo.actList.includes(929) && SC.actInfo.totalDays === 27, '失败同样扣 3 天并移除行动');
+
+  const SK = E.newState(); E.confirmCandidate(SK, E.rollCandidates(SK)[0], { linggen: 1101, modOn: false });
+  SK.base.zhiwei = 1; SK.actInfo.totalDays = 30; SK.actInfo.actList = [929]; SK.actInfo.curAction = null;
+  E.cyBegin(SK);
+  E.cySkip(SK);
+  assert.ok(!SK.actInfo.actList.includes(929) && SK.actInfo.totalDays === 30 && SK.cyInfo === null, '无视：不扣天、移除行动');
+  SK.cyInfo = { id: 1, rate: 0.5, day: 3 }; E.rollActions(SK);
+  assert.equal(SK.cyInfo, null, 'rollActions 重置 cyInfo');
+  const SP = E.newState(); E.confirmCandidate(SP, E.rollCandidates(SP)[0], { linggen: 1101, modOn: false });
+  SP.zm.zmlv = 1; let has929 = false;
+  for (let m = 0; m < 120; m++) { SP.base.gameTime++; E.rollActions(SP); if (SP.actInfo.actList.includes(929)) { has929 = true; break; } }
+  assert.ok(has929, '行动池在宗门1级解锁后可出现宗门产业(929)');
+  console.log('宗门产业 OK：成功率 ' + info.rateText + '；贡献+' + st.devote + ' 月俸+' + st.salary + '；失败/无视/重置正常');
+}
+
 console.log('\n全部引擎自检通过 ✔');

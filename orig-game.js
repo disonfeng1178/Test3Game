@@ -265,6 +265,7 @@
         return itemStr(s105, 6);
       }
       case 15: return String(d.val || '');
+      case 16: return String(d.val || '');
       case 'renwu': return '耗时' + d.days + '天，处理' + (d.ok + d.fail) + '项宗门任务，' + d.ok + '项成功、' + d.fail + '项失败，获得' + d.gx + '贡献、' + d.ls + '灵石';
       case 'tip': return d.text;
     }
@@ -444,6 +445,7 @@
     if (a.form === 11) return startMijing(a);
     if (a.form === 10) return startZongmensl(a);
     if (a.form === 13) return startCangbaoge(a);
+    if (a.form === 14) return startZongmenchanye(a);
     if (a.form === 7 && S.pmhInfo && S.pmhInfo.state === 1) return startPaimaihang(a);
     if (E.UNSUPPORTED[a.form]) return msg('未复刻', '「' + E.UNSUPPORTED[a.form] + '」在原版依赖 NPC / 独立子系统，本次复刻未包含（点击不消耗天数）。');
     if (a.form === 5) return winLiandf1(a);
@@ -2799,6 +2801,55 @@
     return h;
   }
 
+  /* ================= 宗门产业：WZongmenchanye（主窗）/ WZongmenchanye1（结果） ================= */
+  function startZongmenchanye(a) {
+    var info = E.cyBegin(S);
+    if (!info || !info.ok) return msg('提示', (info && info.msg) || '宗门产业数据缺失');
+    S.actInfo.curAction = a;
+    save();
+    var h = winZongmenchanye(a);
+    refreshHall();
+    return h;
+  }
+  function winZongmenchanye(a) {
+    var h = addLayer('WZongmenchanye');
+    var info = E.cyCur(S);
+    if (!info) { removeLayer(h); return msg('提示', '宗门产业数据缺失'); }
+    setLabel(h.find('WZongmenchanye/lay_content/1/label_content'), info.event);
+    setLabel(q(h.find('WZongmenchanye/lay_btn/btn_next'), 'Label'), info.labor);
+    setLabel(h.find('WZongmenchanye/label_rate'), info.rateText);
+    h.on('WZongmenchanye/lay_btn/btn_end', function () {
+      E.cySkip(S); save(); removeLayer(h); refreshHall();
+    });
+    h.on('WZongmenchanye/lay_btn/btn_next', function () {
+      var r = E.cyFight(S); if (!r.ok) return msg('提示', r.msg);
+      save(); winZongmenchanye1(a, r, h);
+    });
+    relayout(h);
+    return h;
+  }
+  function winZongmenchanye1(a, r, mainH) {
+    var h = addLayer('WZongmenchanye1');
+    setLabel(h.find('WZongmenchanye1/label_res'), r.win ? '成功' : '失败');
+    h.show('WZongmenchanye1/node_gf/lay_win', !!r.win);
+    h.show('WZongmenchanye1/node_gf/lay_lose', !r.win);
+    if (r.win && r.data) {
+      setLabel(h.find('WZongmenchanye1/node_gf/lay_win/label_gx'), '+' + r.data[0]);
+      setLabel(h.find('WZongmenchanye1/node_gf/lay_win/label_salary'), '+' + r.data[1]);
+    }
+    h.show('WZongmenchanye1/lay_btn/btn_video', !!r.win);
+    function closeAll() { removeLayer(h); if (mainH) removeLayer(mainH); refreshHall(); }
+    h.on('WZongmenchanye1/lay_btn/btn_confirm', function () {
+      E.cySettle(S, r.win, r.data); save(); closeAll();
+    });
+    h.on('WZongmenchanye1/lay_btn/btn_video', function () {
+      if (!r.win || !r.data) return;
+      E.cySettle(S, true, [r.data[0] * 3, r.data[1] * 3]); save(); closeAll();
+    });
+    relayout(h);
+    return h;
+  }
+
   /* ---------------- 窗口注册表 ---------------- */
   var WINS = { WXinxi: winXinxi, WGongfa: winGongfa, WLingshou: function () { winBagList('ls'); }, WLingqi: function () { winBagList('lq'); }, WDanyao: winDanyao, WChuwj: winChuwj, WZongmen: winZongmen, WHurt: winHurt, WJiaowang: winJiaowang };
 
@@ -3008,6 +3059,19 @@
           return winCangbaoge2(ca, { baowId: cbId, name: D.baow[cbId].name, grade: D.baow[cbId].grade, desc: (cbUp[0] && cbUp[0].des) || '', returnJade: 0 }, function () { });
         }
         return cbh;
+      }
+      if (kind === 'Zongmenchanye' || kind === 'Zongmenchanye1' || kind === 'ZongmenchanyeLose') {
+        L.slice().forEach(function (x) { if (/^WZongmenchanye/.test(x.name)) removeLayer(x); });
+        var cya = D.actions.filter(function (x) { return x.id === 929; })[0];
+        S.actInfo.totalDays = 30; S.actInfo.curAction = cya; S.actInfo.pending = null;
+        if (S.actInfo.actList.indexOf(929) < 0) S.actInfo.actList.push(929);
+        S.base.zhiwei = S.base.zhiwei || 1;
+        S.cyInfo = null;
+        E.cyBegin(S);
+        var cyMain = winZongmenchanye(cya);
+        if (kind === 'Zongmenchanye') return cyMain;
+        if (kind === 'Zongmenchanye1') return winZongmenchanye1(cya, { ok: true, win: true, data: [1, 45] }, cyMain);
+        return winZongmenchanye1(cya, { ok: true, win: false, data: null }, cyMain);
       }
       if (kind === 'Tufa') {
         if (!S.role.list.length) E.initNewRole(S, 1, 1, S.zm.zmid);

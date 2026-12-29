@@ -213,3 +213,10 @@ node tools/prefab_list.mjs WGongfa                        # 只列带文字/按�
 - 界面：`WCangbaoge1` 开始窗（`当前{宗门}{职位}` rich、`每次进入可摸宝N次`）；`WCangbaoge` 主窗（`scr/view/content` manual 列表、`node_clone` 模板克隆行、满阶标记 `spr_max`、`label_num` 剩余次数；`!isVideo && count===0` 时显示 `离开`+`+2次` 并隐藏 `摸宝`；`isVideo=true` 时恢复 `离开`）；`WCangbaoge2`（克隆节点 `node_clone_sy` 直接显示当前宝物，不用模板）。`dialogLine` 新增 `case 15` 直接返回日志文本。
 - 踩坑：从 `WCangbaoge1` 确认进入会把次数重置为当前职位的 `baow_num`（如杂役弟子=1），审计脚本在第一次摸宝后应直接走 `+2次` 视频分支出两次摸宝，而不是在 `count=0` 时点隐藏的 `摸宝`（`click()` 不检查可见性）。
 - 自检：`node tools/test_engine.mjs`（新增藏宝阁断言）、`node tools/og_flow.mjs`、`node tools/og_audit.mjs`（137 状态 0 违规 0 JS 异常）。
+
+## 18. 第十四轮：宗门产业（WZongmenchanye / WZongmenchanye1）
+
+- 数据：`xxrs_zmcy` 87 行按 `shenfen_lv` 分组（`D.zmcy`，键 1..9），行字段 `event / labor / multiple / award / salary1 / salary2`。
+- 引擎：`S.cyInfo` 存当前事件（`id / rate / day`，月初清理）；`cyBegin(S)` 按 `base.zhiwei` 取组随机一行并算成功率 `min(1, floor(100 × 战力 / (境界标准战力 × multiple)) / 100)`；`cyFight(S)` 以 `Math.random() < 成功率 + luckyRate(S, 4)` 判胜，胜则 `data = [ylRewardInfo(award), rnd(salary1, salary2)]`；`cySettle(S, win, data)` 写日志 key 16、成功加 `base.devote` 与 `base.cysalary`、`endAct(3)`（扣 3 天、only_m 移除行动 929）；`cySkip(S)` 无视：0 天，移除行动 929。
+- 界面：`WZongmenchanye` 主窗（事件、劳作按钮、成功率、无视/劳作，无退出按钮）；`WZongmenchanye1` 结果弹窗（成功：宗门贡献 +N、月俸 +M，「奖励x3」在无广告条件下直接执行原版回调（数据 ×3）后结算，或「确定」；失败：请提升战力增加成功率，仅「确定」）。`dialogLine` 增加 key 16。
+- 自检：143 状态 0 违规 0 JS 异常（99 主窗 / 99b 无视 / 100 成功 / 100b 奖励x3 / 101 失败 / 102 回大厅）。

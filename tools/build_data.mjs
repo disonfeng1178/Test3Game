@@ -151,6 +151,9 @@ for (const k in D.shilianFit) D.shilianFit[k] = D.shilianFit[k].map((r) => ({ id
 // 藏宝阁：xxrs_cangbg 按 zm_lv1_zm_lv2 分组
 D.cangbg = groupBy(rows('cangbg'), (r) => r.zm_lv1 + '_' + r.zm_lv2);
 for (const k in D.cangbg) D.cangbg[k] = D.cangbg[k].map((r) => ({ id: r.id, zm_lv1: r.zm_lv1, zm_lv2: r.zm_lv2, baow_id: r.baow_id, rate1: r.rate1, rate2: r.rate2 }));
+// 宗门产业：xxrs_zmcy 按 shenfen_lv 分组
+D.zmcy = groupBy(rows('zmcy'), (r) => r.shenfen_lv);
+for (const k in D.zmcy) D.zmcy[k] = D.zmcy[k].map((r) => ({ id: r.id, shenfen_lv: r.shenfen_lv, event: r.event, labor: r.labor, multiple: r.multiple, award: r.award, salary1: r.salary1, salary2: r.salary2 }));
 
 const js = '// 自动生成: node tools/build_data.mjs (数据来源 tools/source/tables.json)\nwindow.GAME_DATA = ' + JSON.stringify(D) + ';\n';
 writeFileSync(join(here, '../data.js'), js);
