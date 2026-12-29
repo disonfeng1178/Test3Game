@@ -100,3 +100,8 @@ input[type=range] { outline: none; }
 [data-path="WPaimaihang/node_total/lay_total"] > .og-sprite {
   filter: none !important;
 }
+/* 游历/秘境底部天数条：tinted 九宫格被渲染成黑条，去掉 brightness(0) 恢复浅底 */
+[data-path="WYouli/node_day"] > .og-sprite,
+[data-path="WMijing/node_day"] > .og-sprite {
+  filter: none !important;
+}
