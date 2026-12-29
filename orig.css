@@ -105,3 +105,25 @@ input[type=range] { outline: none; }
 [data-path="WMijing/node_day"] > .og-sprite {
   filter: none !important;
 }
+
+/* 主页三款风格（待选稿）：A 水墨工笔 / B 明亮彩绘卡通 / C 敦煌重彩 */
+.hall-a [data-path="VHall/spr_bg2"] > .og-sprite,
+.hall-b [data-path="VHall/spr_bg2"] > .og-sprite,
+.hall-c [data-path="VHall/spr_bg2"] > .og-sprite {
+  filter: none !important;
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+  inset: -493px 0 0 0 !important;
+  background-size: 750px 1334px !important;
+  background-position: center top !important;
+  background-repeat: no-repeat !important;
+}
+.hall-a [data-path="VHall/spr_bg2"] > .og-sprite { background-image: url(art/hall-a-ink.webp) !important; }
+.hall-b [data-path="VHall/spr_bg2"] > .og-sprite { background-image: url(art/hall-b-bright.webp) !important; }
+.hall-c [data-path="VHall/spr_bg2"] > .og-sprite { background-image: url(art/hall-c-dunhuang.webp) !important; }
+.hall-a [data-path="VHall/node_top/spr_bg"] > .og-sprite > img,
+.hall-b [data-path="VHall/node_top/spr_bg"] > .og-sprite > img,
+.hall-c [data-path="VHall/node_top/spr_bg"] > .og-sprite > img { opacity: 0 !important; }
+.hall-a [data-path="VHall/spr_bg2"] > .og-sprite > img,
+.hall-b [data-path="VHall/spr_bg2"] > .og-sprite > img,
+.hall-c [data-path="VHall/spr_bg2"] > .og-sprite > img { opacity: 0 !important; }

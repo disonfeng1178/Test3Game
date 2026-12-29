@@ -128,6 +128,9 @@ try {
   await audit('02-shenfen'); await shot('02-shenfen');
   await click('node_up/btn_next'); await sleep(350);
   await audit('03-hall'); await shot('03-hall');
+  await ev("(function(){ var h=window.__og.auditOpen('HallA'); return h?h.name:'null'; })()"); await sleep(220); await audit('03a-hall-a'); await shot('03a-hall-a');
+  await ev("(function(){ var h=window.__og.auditOpen('HallB'); return h?h.name:'null'; })()"); await sleep(220); await audit('03b-hall-b'); await shot('03b-hall-b');
+  await ev("(function(){ var h=window.__og.auditOpen('HallC'); return h?h.name:'null'; })()"); await sleep(220); await audit('03c-hall-c'); await shot('03c-hall-c');
 
   // 消息弹窗
   await click('node_down/lay_btn/btn_jw'); await sleep(200); await audit('04-msg'); await click('btn_exit'); await sleep(120);

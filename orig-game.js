@@ -318,6 +318,7 @@
   function enterHall() {
     L.forEach(function (h) { h.destroy(); }); L = []; hall = null; PEND = null;
     hall = addLayer('VHall');
+    try { hall.outer.classList.add('hall-theme', 'hall-' + (localStorage.getItem('xxrs_hall_theme') || 'a')); } catch (e) { hall.outer.classList.add('hall-theme', 'hall-a'); }
     var stSpr = hall.find('node_top/node_state').querySelector('.og-sprite'); if (stSpr) stSpr.style.display = 'none';
     wireHall(hall);
     refreshHall();
@@ -3487,6 +3488,13 @@
         }
         if (kind === 'ZmjdLose') return winZmjdResult({ ok: true, win: false, text: '击杀失败，妖魔不再追击，你毫发无伤！' }, 'kill');
         return winZmjdEscape({ ok: true, kind: 'escape', win: true, label: '逃跑成功', text: '逃跑成功，你毫发无伤' });
+      }
+      if (kind === 'HallA' || kind === 'HallB' || kind === 'HallC') {
+        var hth = kind.slice(4).toLowerCase();
+        try { localStorage.setItem('xxrs_hall_theme', hth); } catch (e) { }
+        L.forEach(function (x) { x.outer.classList.remove('hall-a', 'hall-b', 'hall-c'); x.outer.classList.add('hall-theme', 'hall-' + hth); });
+        var hh = null; L.forEach(function (x) { if (x.name === 'VHall') hh = x; });
+        return hh || hall;
       }
       if (kind === 'Tufa') {
         if (!S.role.list.length) E.initNewRole(S, 1, 1, S.zm.zmid);
