@@ -113,15 +113,19 @@
     return h;
   }
 
+  function crCss(el, map) { if (!el) return; Object.keys(map).forEach(function (k) { el.style.setProperty(k, map[k], 'important'); }); }
+
   /* ================= 角色创建：WLinggen ================= */
   function showLinggen() {
     CR.cands = null; CR.chosen = -1; CR.revive = 20;
     var h = addLayer('WLinggen');
+    h.outer.classList.add('cr-root', 'cr-linggen');
     var rb1 = h.find('node_up/label_reborn'); if (rb1) rb1.style.width = '260px';
     var forms = [], seen = {};
     D.bodies.forEach(function (b) { if (!seen[b.form]) { seen[b.form] = true; forms.push({ form: b.form, name: b.name, num: b.num, pins: D.bodies.filter(function (x) { return x.form === b.form; }) }); } });
     h.hide('node_up/item_mod'); // 模板
     var selectEl = h.find('node_up/node_select');
+    selectEl.dataset.manual = '1';
     var tpl = h.find('node_up/item_mod').cloneNode(true);
     selectEl.innerHTML = '';
     var pageEl = h.find('node_up/node_select_page');
@@ -135,17 +139,19 @@
     function renderForms() {
       forms.forEach(function (f, idx) {
         var el = formEls[idx], locked = f.num > 0; // pjnum 恒为 0（原版实际锁死）
-        el.style.filter = (CR.form === f.form && !locked) ? 'drop-shadow(0 0 6px #ffd27a)' : '';
+        el.classList.toggle('is-active', CR.form === f.form && !locked);
         el.style.opacity = locked ? 0.55 : 1;
         var des = qp(el, 'node_des'); if (des) des.style.opacity = 0;
       });
     }
     function renderPins() {
       var f = curForm();
+      var PIN_COL = ['#D5DEE8', '#C2CCD8', '#7BD08A', '#6EA8F0', '#D98BE0', '#F0B25E', '#F08078'];
       pinEls.forEach(function (el, i) {
-        var p = f.pins[i];
-        elText(qp(el, 'New RichText'), itemStr(pinText(p.pin) + p.name, p.grade) + '[消耗' + p.reborn_point + '重生点]', itemStr(pinText(p.pin) + p.name, p.grade) + '[消耗' + p.reborn_point + '重生点]');
-        el.style.filter = (CR.pin === p.pin) ? 'drop-shadow(0 0 6px #ffd27a)' : '';
+        var p = f.pins[i]; if (!p) return;
+        var rowBg = qp(el, 'ixk07'); if (rowBg) rowBg.style.display = '';
+        setRich(qp(el, 'New RichText'), '<color=' + (PIN_COL[p.grade] || PIN_COL[0]) + '>' + esc(pinText(p.pin) + p.name) + '</color><color=#8CA0B3>[消耗' + p.reborn_point + '重生点]</color>');
+        el.classList.toggle('is-active', CR.pin === p.pin);
         el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer';
       });
       var body = curBody();
@@ -158,11 +164,12 @@
 
     forms.forEach(function (f, idx) {
       var el = tpl.cloneNode(true);
-      el.style.cssText = 'position:absolute;width:240px;height:86px;transform-origin:left bottom;transform:scale(0.56);cursor:pointer;';
+      el.style.cssText = 'position:absolute;width:240px;height:86px;transform-origin:left bottom;transform:scale(0.58);cursor:pointer;';
       var colI = idx % 5, rowI = Math.floor(idx / 5);
-      el.style.left = (7 + colI * 143) + 'px';
-      el.style.bottom = (rowI === 0 ? 90 : 32) + 'px';
+      el.style.left = (12 + colI * 142) + 'px';
+      el.style.bottom = (rowI === 0 ? 96 : 24) + 'px';
       if (f.num > 0) el.style.opacity = 0.55;
+      var chipLabel = qp(el, 'New Label'); if (chipLabel) chipLabel.style.left = '72px';
       elText(qp(el, 'New Label'), f.name);
       elText(qp(el, 'node_des/label_des'), '获得A级评价' + f.num + '次后解锁');
       el.dataset.form = f.form;
@@ -188,6 +195,9 @@
     });
 
     renderForms(); renderPins();
+    crCss(labelNode(h.find('node_up/node_name/spr_bg/label')), { 'color': '#F2E8D5', 'font-weight': '600' });
+    crCss(richNode(descEl), { 'color': '#E8DFCE' });
+    crCss(labelNode(h.find('node_up/label_reborn')), { 'color': '#F2E8D5' });
 
     h.on('node_up/btn_video', function () { CR.revive += S_reviveTv(); renderPins(); });
     h.on('node_up/btn_next', function () {
@@ -202,16 +212,21 @@
   /* ================= 角色创建：WShenfen ================= */
   function showShenfen() {
     var h = addLayer('WShenfen');
+    h.outer.classList.add('cr-root', 'cr-shenfen');
     var rb2 = h.find('node_up/label_reborn'); if (rb2) rb2.style.width = '260px';
     CR.cands = E.rollCandidates(E.newState()); CR.chosen = 0;
     var selectEl = h.find('node_up/node_select');
     var cards = Array.prototype.slice.call(selectEl.children).filter(function (el) { return el.dataset.name === 'node_clone'; });
     var lockRow = D.zmPos[0];
+    var nmLabels = h.root.querySelectorAll('[data-path="WShenfen/node_up/node_name/spr_bg/label"]');
+    if (nmLabels[0]) crCss(labelNode(nmLabels[0]), { 'color': '#F2E8D5', 'font-weight': '600' });
+    if (nmLabels[1]) crCss(labelNode(nmLabels[1]), { 'color': '#93A6B8', 'font-weight': '400' });
+    crCss(labelNode(h.find('node_up/label_reborn')), { 'color': '#F2E8D5' });
     function render() {
       cards.forEach(function (el, i) {
         var c = CR.cands[i]; if (!c) { el.style.display = 'none'; return; }
         el.style.display = '';
-        el.style.filter = CR.chosen === i ? 'drop-shadow(0 0 8px #ffd27a)' : '';
+        el.classList.toggle('is-active', CR.chosen === i);
         el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer';
         var img = q(el, 'spr_photo').querySelector('img');
         if (img) { img.src = 'art/icon/' + c.photo + 'rr.png'; }

@@ -237,3 +237,17 @@ node tools/prefab_list.mjs WGongfa                        # 只列带文字/按�
 - 界面：`WZmjd` 主窗（`node_layout` 逐行显示 4 段剧情，`btn_next` 推进；`node_res/node_1..5` 初始全隐藏，4 行结束后只显示当前事件面板）；`WZmjd1` 击杀妖魔结果 / `WZmjd2` 破阵结果（`node_suc`/`node_fail`、`node_get` 重复转化提示）；`WSymk2` 逃跑结果。行动卡：`jdInfo.state==1` 直接进；否则 `node_use_days2` 固定天数确认后 `execAction` 分支 form 17。
 - 踩坑：`node_res/node_5` 底部按钮在 prefab 中默认显示，需在 `winZmjd` 初始化时把 `node_res` 与 `node_1..5` 全部隐藏，`showRes()` 才重新显示 `node_res` 与当前 type 面板。
 - 自检：`og_audit.mjs` 扩到 171 个画面状态（110~118b）0 违规 0 JS 异常；`test_engine.mjs` 宗门禁地段全部通过。
+
+
+## 21. 角色创建界面重构（WLinggen / WShenfen；unslop 风格修正）
+
+- 输入：unslop skill（heydamir/unslop）的 passes 与 cjk 规则——一套带色调中性色阶、三种文字角色、单一 accent、4px 间距、无装饰光晕/渐变字、中文用为文字设计的字体并保持原本文案。
+- 根因：`WLinggen`/`WShenfen` prefab 的 `spr_bg` 节点色 [133,215,247]（浅青）、文字 [32,32,32]/[0,0,0] 深色，以及 `drop-shadow(#ffd27a)` 选中光晕 → 灵根名深字压深色芯片几乎不可读、提示语在浅青底上近乎隐形。
+- 主题（`orig.css` `.cr-root` 规则 + `showLinggen/showShenfen` 的 `.is-active` 类与 `crCss`）：
+  - 背景 `spr_bg > .og-sprite` → 墨蓝渐变 `#102131 → #0b1622 → #09131e`；面板 `New Sprite(Splash) > .og-sprite` 去 9-slice 边框图后 → `#13283d` + 1px 内描边；`ixwl06` 两张纸面板 `img` 隐藏、底色 `#0e2030` 圆角 14。
+  - 文字：纸白 `#F2E8D5`（标题 600、重生点）、次级 `#93A6B8`；描述 `.og-richtext #E8DFCE`；身份卡宣纸米白 `#efe6d6`（选中 `#f8f1e2` + 2px `#d9a84e` 内描边），标签墨色 `#1c2734` / 次级 `#4a5c6e`。
+  - 灵根芯片 `ixk11`：`#1a3249`（选中 `#26496a` + 金框、标签 `#ffe7b0`），去除 form 的复选框与锁；5×2 手动网格（`selectEl.dataset.manual='1'`）。
+  - 品阶行 `ixk07`：去 9-slice 图，`#152b40` 圆角 12（选中 `#24445f` + 金框）；文字用浅色品阶色表与 `#8CA0B3` 的消耗提示，隐藏 `New Toggle` 复选框。
+  - 身份卡隐藏 `New Toggle`，卡片选中不再用 `drop-shadow`，改 `.is-active`。
+- 踩坑：label 颜色/文字在子 `.og-label`/`.og-richtext`（有自身 inline style），sprite 背景与 mask 在子 `.og-sprite`；CSS 必须命中子层；9-slice 边框图会盖住 background-color 需 `border-image-source:none`；`og_audit` 原本对 `01b-linggen-pin` 没有 `shot()`（旧图残留），已补上。
+- 自检：`og_audit.mjs` 171 个画面状态 0 违规 0 JS 异常；`test_engine.mjs`、`og_flow.mjs` 全过；重新截图的 01/01b/02 可读性确认。

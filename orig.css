@@ -11,3 +11,78 @@ img { -webkit-user-drag: none; }
 input[type=range] { outline: none; }
 #btn-reset { position: fixed; right: 6px; top: 6px; z-index: 999; font-size: 11px; line-height: 1; padding: 4px 7px; color: #fff8; background: #0006; border: 1px solid #fff3; border-radius: 4px; cursor: pointer; }
 #btn-reset:hover { color: #fff; border-color: #fff8; }
+
+/* ==== 角色创建（灵根 / 身份）：unslop 重构 — 墨蓝底 + 纸白字 + 宣纸卡 + 单一鎏金 accent ==== */
+.cr-root [data-path="WLinggen/node_up/spr_bg"] > .og-sprite,
+.cr-root [data-path="WShenfen/node_up/spr_bg"] > .og-sprite {
+  background-color: #0b1622 !important;
+  background-image: linear-gradient(180deg, #102131 0%, #0b1622 55%, #09131e 100%) !important;
+}
+.cr-root [data-path="WLinggen/node_up/New Sprite(Splash)"] > .og-sprite,
+.cr-root [data-path="WShenfen/node_up/New Sprite(Splash)"] > .og-sprite {
+  background-color: #13283d !important;
+  box-shadow: inset 0 0 0 1px rgba(242, 232, 213, 0.08) !important;
+}
+/* 灵根 form 芯片 */
+.cr-root [data-path="WLinggen/node_up/item_mod/ixk11"] > .og-sprite { background-color: #1a3249 !important; }
+.cr-root [data-path="WLinggen/node_up/item_mod"] .og-label { color: #c7d3df !important; }
+.cr-root [data-path="WLinggen/node_up/item_mod"].is-active [data-path="WLinggen/node_up/item_mod/ixk11"] > .og-sprite { background-color: #26496a !important; box-shadow: inset 0 0 0 1px rgba(217, 168, 78, 0.9) !important; }
+.cr-root [data-path="WLinggen/node_up/item_mod"].is-active .og-label { color: #ffe7b0 !important; }
+.cr-root [data-path="WLinggen/node_up/item_mod/New Toggle"],
+.cr-root [data-path="WLinggen/node_up/item_mod/label_suo"] { display: none !important; }
+/* 灵根品阶行 */
+.cr-root [data-path="WLinggen/node_up/node_select_page/item_mod/ixk07"] > .og-sprite {
+  border-image-source: none !important; border-width: 0 !important;
+  background-color: #152b40 !important; border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgba(242, 232, 213, 0.06) !important;
+}
+.cr-root [data-path="WLinggen/node_up/node_select_page/item_mod"].is-active [data-path="WLinggen/node_up/node_select_page/item_mod/ixk07"] > .og-sprite {
+  background-color: #24445f !important; box-shadow: inset 0 0 0 1px rgba(217, 168, 78, 0.85) !important;
+}
+/* 身份卡片 */
+.cr-root [data-path="WShenfen/node_up/node_select/node_clone/New Toggle"] { display: none !important; }
+.cr-root [data-path="WShenfen/node_up/node_select/node_clone/New Sprite(Splash)"] > .og-sprite {
+  background-color: #efe6d6 !important; box-shadow: inset 0 0 0 1px rgba(28, 39, 52, 0.10) !important;
+}
+.cr-root [data-path="WShenfen/node_up/node_select/node_clone"].is-active [data-path="WShenfen/node_up/node_select/node_clone/New Sprite(Splash)"] > .og-sprite {
+  background-color: #f8f1e2 !important; box-shadow: inset 0 0 0 2px #d9a84e !important;
+}
+.cr-root [data-path="WShenfen/node_up/node_select/node_clone/name_label"] .og-label { color: #1c2734 !important; font-weight: 600 !important; }
+.cr-root [data-path="WShenfen/node_up/node_select/node_clone/power_label"] .og-label,
+.cr-root [data-path="WShenfen/node_up/node_select/node_clone/lucky_label"] .og-label,
+.cr-root [data-path="WShenfen/node_up/node_select/node_clone/salary_label"] .og-label { color: #1c2734 !important; }
+.cr-root [data-path="WShenfen/node_up/node_select/node_clone/zongmen_label"] .og-label,
+.cr-root [data-path="WShenfen/node_up/node_select/node_clone/desc_label"] .og-label,
+.cr-root [data-path="WShenfen/node_up/node_select/node_clone/salary_0"] .og-label,
+.cr-root [data-path="WShenfen/node_up/node_select/node_clone/cost_label"] .og-label { color: #4a5c6e !important; }
+.cr-root [data-path="WShenfen/node_up/node_select/node_clone/node_0/ixc03"] > .og-sprite { background-color: #d9cbb0 !important; }
+.cr-root [data-path="WShenfen/node_up/node_select/node_clone/node_0/ixc03/ixwl10"] > .og-sprite { background-color: #c6b189 !important; }
+
+/* ---- fix: flatten 9-slice sprites in creation theme ---- */
+.cr-root [data-path="WLinggen/node_up/New Sprite(Splash)"] > .og-sprite,
+.cr-root [data-path="WShenfen/node_up/New Sprite(Splash)"] > .og-sprite {
+  border-image-source: none !important; border-width: 0 !important; filter: none !important; border-radius: 16px;
+}
+.cr-root [data-path="WShenfen/node_up/node_select/node_clone/New Sprite(Splash)"] > .og-sprite {
+  border-image-source: none !important; border-width: 0 !important; filter: none !important; border-radius: 16px;
+  background-color: #efe6d6 !important;
+}
+.cr-root [data-path="WShenfen/node_up/node_select/node_clone"].is-active [data-path="WShenfen/node_up/node_select/node_clone/New Sprite(Splash)"] > .og-sprite {
+  background-color: #f8f1e2 !important;
+}
+.cr-root [data-path="WLinggen/node_up/item_mod/ixk11"] > .og-sprite {
+  border-image-source: none !important; border-width: 0 !important; filter: none !important; border-radius: 12px;
+  background-color: #1a3249 !important; box-shadow: inset 0 0 0 1px rgba(242, 232, 213, 0.08) !important;
+}
+.cr-root [data-path="WLinggen/node_up/item_mod"].is-active [data-path="WLinggen/node_up/item_mod/ixk11"] > .og-sprite {
+  background-color: #26496a !important; box-shadow: inset 0 0 0 1px rgba(217, 168, 78, 0.9) !important;
+}
+.cr-root [data-path="WLinggen/node_up/node_select_page/item_mod/New Toggle"] { display: none !important; }
+.cr-root [data-path="WLinggen/node_up/node_desc/New RichText"] .og-richtext { color: #e8dfce !important; }
+
+/* 灵根界面：隐藏左右两块浅色纸板装饰，保留单一墨蓝面板（unslop：去掉装饰性填充） */
+.cr-root [data-path="WLinggen/node_up/ixwl06"] { display: none !important; }
+
+/* 灵根页两块未着色纸面板（原版 ui/ixwl06）并入墨蓝主题：去原图，改为深色面板 */
+.cr-root [data-path="WLinggen/node_up/ixwl06"] > .og-sprite { background-color: #0e2030 !important; border-radius: 14px !important; box-shadow: inset 0 0 0 1px rgba(242, 232, 213, 0.06) !important; }
+.cr-root [data-path="WLinggen/node_up/ixwl06"] > .og-sprite > img { opacity: 0 !important; }

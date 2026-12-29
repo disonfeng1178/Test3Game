@@ -123,7 +123,7 @@ try {
   await audit('01-linggen'); await shot('01-linggen');
   // 逐个品阶/形态页面状态抽样
   await click('node_up/node_select_page/item_mod'); await sleep(80);
-  await audit('01b-linggen-pin');
+  await audit('01b-linggen-pin'); await shot('01b-linggen-pin'); await shot('01b-linggen-pin');
   await click('node_up/btn_next'); await sleep(250);
   await audit('02-shenfen'); await shot('02-shenfen');
   await click('node_up/btn_next'); await sleep(350);
