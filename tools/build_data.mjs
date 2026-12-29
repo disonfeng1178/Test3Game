@@ -148,6 +148,9 @@ D.shilian = groupBy(rows('shilian'), (r) => r.num);
 for (const k in D.shilian) D.shilian[k] = D.shilian[k].map((r) => ({ id: r.id, min_state: r.min_state, num: r.num, form: r.form, zm_lv: r.zm_lv, content1: r.content1, content2: r.content2, shou_id: r.shou_id, award1: r.award1, award2: r.award2, award3: r.award3 }));
 D.shilianFit = groupBy(rows('shilian_fit'), (r) => r.shilian_id);
 for (const k in D.shilianFit) D.shilianFit[k] = D.shilianFit[k].map((r) => ({ id: r.id, shilian_id: r.shilian_id, power1: r.power1, power2: r.power2, rate1: r.rate1, rate2: r.rate2 }));
+// 藏宝阁：xxrs_cangbg 按 zm_lv1_zm_lv2 分组
+D.cangbg = groupBy(rows('cangbg'), (r) => r.zm_lv1 + '_' + r.zm_lv2);
+for (const k in D.cangbg) D.cangbg[k] = D.cangbg[k].map((r) => ({ id: r.id, zm_lv1: r.zm_lv1, zm_lv2: r.zm_lv2, baow_id: r.baow_id, rate1: r.rate1, rate2: r.rate2 }));
 
 const js = '// 自动生成: node tools/build_data.mjs (数据来源 tools/source/tables.json)\nwindow.GAME_DATA = ' + JSON.stringify(D) + ';\n';
 writeFileSync(join(here, '../data.js'), js);

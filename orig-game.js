@@ -264,6 +264,7 @@
         var s105 = v5[0] > v5[1] ? '本次宗门试炼，未通过任何关卡' : (v5[0] === v5[1] ? '本次宗门试炼，通过第' + v5[0] + '关' : '本次宗门试炼，通过第' + v5[0] + '~' + v5[1] + '关');
         return itemStr(s105, 6);
       }
+      case 15: return String(d.val || '');
       case 'renwu': return '耗时' + d.days + '天，处理' + (d.ok + d.fail) + '项宗门任务，' + d.ok + '项成功、' + d.fail + '项失败，获得' + d.gx + '贡献、' + d.ls + '灵石';
       case 'tip': return d.text;
     }
@@ -442,6 +443,7 @@
     if (a.form === 9) return startYouli(a);
     if (a.form === 11) return startMijing(a);
     if (a.form === 10) return startZongmensl(a);
+    if (a.form === 13) return startCangbaoge(a);
     if (a.form === 7 && S.pmhInfo && S.pmhInfo.state === 1) return startPaimaihang(a);
     if (E.UNSUPPORTED[a.form]) return msg('未复刻', '「' + E.UNSUPPORTED[a.form] + '」在原版依赖 NPC / 独立子系统，本次复刻未包含（点击不消耗天数）。');
     if (a.form === 5) return winLiandf1(a);
@@ -2451,7 +2453,9 @@
   }
   function winYouli4() {
     var h = addLayer('WYouli4');
-    setRich(h.find('WYouli4/node_suc/scr_label/view/content/label_total'), E.ylSummary(S) || '');
+    var lblTotal = h.find('WYouli4/node_suc/scr_label/view/content/label_total');
+    setRich(lblTotal, E.ylSummary(S) || '');
+    var rnTotal = richNode(lblTotal); if (rnTotal) rnTotal.style.whiteSpace = 'normal';
     var view = h.find('WYouli4/node_suc/scr_label/view'); view.style.overflowY = 'auto'; view.style.overflowX = 'hidden';
     h.on('btn_over', function () {
       E.ylEnd(S); save(); removeLayer(h);
@@ -2702,6 +2706,99 @@
     return h;
   }
 
+  /* ================= 藏宝阁：WCangbaoge1（进入）/ WCangbaoge（摸宝）/ WCangbaoge2（摸宝结果） ================= */
+  function startCangbaoge(a) {
+    E.cbgEnsure(S);
+    S.actInfo.curAction = a; save();
+    var h = S.cbgInfo.count < 0 ? winCangbaoge1(a) : winCangbaoge(a);
+    refreshHall();
+    return h;
+  }
+  function winCangbaoge1(a) {
+    var h = addLayer('WCangbaoge1');
+    var p = E.cbgPos(S), zm = (S.zm.obj && (S.zm.obj[S.zm.zmid] || S.zm.obj[1])) || { zmmz: '宗门' };
+    setRich(h.find('WCangbaoge1/lay_text/label_zm/label_text'), '当前' + String(zm.zmmz || '') + p.richName);
+    setLabel(h.find('WCangbaoge1/lay_text/label_num/label_text'), '每次进入可摸宝' + p.baowNum + '次');
+    h.on('WCangbaoge1/btn_confirm', function () {
+      E.cbgConfirm(S); save(); removeLayer(h); winCangbaoge(a); refreshHall();
+    });
+    h.on('WCangbaoge1/btn_exit', function () {
+      S.actInfo.curAction = null; save(); removeLayer(h); refreshHall();
+    });
+    return h;
+  }
+  function cbgRowEl(tpl, it) {
+    var el = tpl.cloneNode(true); el.style.display = '';
+    var b = D.baow[it[0]] || { name: '', grade: 1 };
+    var up = D.baowUp[it[0]] || [];
+    setRich(qp(el, 'label_name'), itemStr(b.name, b.grade));
+    setLabel(qp(el, 'label_des'), (up[0] && up[0].des) || '');
+    var sm = qp(el, 'spr_max');
+    if (sm) sm.style.display = it[1] > 0 ? '' : 'none';
+    if (it[1] > 0) setLabel(qp(el, 'spr_max/lay/label_num'), '折算' + it[1]);
+    return el;
+  }
+  function winCangbaoge(a) {
+    var h = addLayer('WCangbaoge');
+    E.cbgEnsure(S); save();
+    var tpl = h.find('WCangbaoge/node_clone').cloneNode(true); h.hide('node_clone');
+    var content = h.find('WCangbaoge/scr/view/content'); content.dataset.manual = '1';
+    content.style.left = '0px'; content.style.top = '0px'; content.style.width = '690px';
+    var view = h.find('WCangbaoge/scr/view'); view.style.overflowY = 'auto'; view.style.overflowX = 'hidden';
+    function updateBtn() {
+      var c = S.cbgInfo, leave = !c.isVideo && c.count === 0;
+      h.show('WCangbaoge/lay_btn/btn_back', leave);
+      h.show('WCangbaoge/lay_btn/btn_video', leave);
+      h.show('WCangbaoge/lay_btn/btn_next', !leave);
+      setLabel(h.find('WCangbaoge/label_num'), '剩余' + c.count + '次');
+      var lab = q(h.find('WCangbaoge/lay_btn/btn_next'), 'Label');
+      if (lab) setLabel(lab, c.count > 0 ? '摸宝' : '离开');
+    }
+    function render() {
+      content.innerHTML = '';
+      S.cbgInfo.rwd.forEach(function (it, i) {
+        var el = cbgRowEl(tpl, it);
+        el.style.position = 'absolute'; el.style.left = '25px'; el.style.top = (i * 164) + 'px'; el.style.bottom = 'auto';
+        content.appendChild(el);
+      });
+      content.style.height = Math.max(154, S.cbgInfo.rwd.length * 164) + 'px';
+      updateBtn();
+      try { view.scrollTop = view.scrollHeight; } catch (e) { }
+      relayout(h);
+    }
+    function finish() {
+      E.cbgEnd(S); save(); removeLayer(h); refreshHall();
+    }
+    h.on('WCangbaoge/lay_btn/btn_next', function () {
+      if (S.cbgInfo.count > 0) {
+        var r = E.cbgDraw(S); if (!r.ok) return msg('提示', r.msg);
+        save(); updateBtn();
+        winCangbaoge2(a, r, render);
+      } else finish();
+    });
+    h.on('WCangbaoge/lay_btn/btn_back', finish);
+    h.on('WCangbaoge/lay_btn/btn_video', function () {
+      var r = E.cbgVideo(S); if (!r.ok) return;
+      save(); updateBtn();
+    });
+    render();
+    return h;
+  }
+  function winCangbaoge2(a, r, onOk) {
+    var h = addLayer('WCangbaoge2');
+    setRich(h.find('WCangbaoge2/node_clone_sy/label_name'), itemStr(r.name, r.grade));
+    setLabel(h.find('WCangbaoge2/node_clone_sy/label_des'), r.desc || '');
+    var nm = h.find('WCangbaoge2/node_max');
+    if (r.returnJade > 0) {
+      nm.style.display = '';
+      setLabel(h.find('WCangbaoge2/node_max/label_num'), '因该宝物已可升至满阶，折算为' + r.returnJade + '仙玉');
+    } else nm.style.display = 'none';
+    h.on('WCangbaoge2/btn_over', function () {
+      removeLayer(h); if (onOk) onOk(); refreshHall();
+    });
+    return h;
+  }
+
   /* ---------------- 窗口注册表 ---------------- */
   var WINS = { WXinxi: winXinxi, WGongfa: winGongfa, WLingshou: function () { winBagList('ls'); }, WLingqi: function () { winBagList('lq'); }, WDanyao: winDanyao, WChuwj: winChuwj, WZongmen: winZongmen, WHurt: winHurt, WJiaowang: winJiaowang };
 
@@ -2892,6 +2989,25 @@
           return winZongmensl3(slA, slh3);
         }
         return winZongmensl(slA);
+      }
+      if (kind === 'Cangbaoge1' || kind === 'Cangbaoge' || kind === 'Cangbaoge2') {
+        L.slice().forEach(function (x) { if (/^WCangbaoge/.test(x.name)) removeLayer(x); });
+        var ca = D.actions.filter(function (x) { return x.id === 928; })[0];
+        S.actInfo.totalDays = 30; S.actInfo.curAction = ca; S.actInfo.pending = null;
+        if (S.actInfo.actList.indexOf(928) < 0) S.actInfo.actList.push(928);
+        S.zm.zmlv = Math.max(S.zm.zmlv || 1, 1);
+        S.base.zhiwei = S.base.zhiwei || 1;
+        S.cbgInfo = { rwd: [], count: -1, isVideo: false };
+        var baowIds = Object.keys(D.baow).map(Number);
+        if (kind === 'Cangbaoge1') return winCangbaoge1(ca);
+        S.cbgInfo.count = 2;
+        S.cbgInfo.rwd = [[baowIds[0], 0], [baowIds[1], D.baow[baowIds[1]].return || 1]];
+        var cbh = winCangbaoge(ca);
+        if (kind === 'Cangbaoge2') {
+          var cbId = baowIds[0], cbUp = D.baowUp[cbId] || [];
+          return winCangbaoge2(ca, { baowId: cbId, name: D.baow[cbId].name, grade: D.baow[cbId].grade, desc: (cbUp[0] && cbUp[0].des) || '', returnJade: 0 }, function () { });
+        }
+        return cbh;
       }
       if (kind === 'Tufa') {
         if (!S.role.list.length) E.initNewRole(S, 1, 1, S.zm.zmid);

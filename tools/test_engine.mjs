@@ -836,4 +836,62 @@ console.log(`24个月模拟: 境界=${D.states[S5.base.state - 1].name} 战力=$
   console.log('宗门试炼 OK：可闯关 ' + ri.rankText + '；最高关 ' + end.maxlv + '；扣 5 天与重置正常');
 }
 
+// ===== 藏宝阁：进入 / 摸宝扣天 / 宝物入包与满阶折算 / 次数用尽 / 结束日志 / 重置 =====
+{
+  const SC = E.newState(); E.confirmCandidate(SC, E.rollCandidates(SC)[0], { linggen: 1101, modOn: false });
+  SC.zm.zmlv = 1; SC.base.zhiwei = 1; SC.actInfo.totalDays = 30; SC.actInfo.actList = [928]; SC.actInfo.curAction = null;
+  E.cbgEnsure(SC);
+  const cp = E.cbgPos(SC);
+  assert.equal(cp.baowNum, 1, '杂役弟子每次可摸宝 1 次');
+  assert.ok(cp.richName.indexOf('杂役弟子') >= 0 && cp.richName.indexOf('color') >= 0, '职位富文本');
+  const cf = E.cbgConfirm(SC);
+  assert.ok(cf.ok && SC.cbgInfo.count === 1 && SC.cbgInfo.rwd.length === 0 && SC.cbgInfo.isVideo === false, '确认进入：次数=职位 baow_num');
+  // 首次摸宝（强制抽到 1_3 组首行 90101 玄黄珠；lv1<maxLv3、k=1<t=7 → 得本体）
+  const d0 = withRandom(0, () => E.cbgDraw(SC));
+  assert.ok(d0.ok && d0.baowId === 90101 && d0.returnJade === 0, '首次摸宝得宝物 90101');
+  assert.equal(SC.actInfo.totalDays, 25, '首次摸宝扣 5 天');
+  assert.ok(SC.bw[90101] && SC.bw[90101].num === 0 && SC.bw[90101].lv === 1, '宝物入包 {num:0,lv:1}');
+  assert.equal(SC.cbgInfo.count, 0, '次数-1');
+  assert.equal(SC.cbgInfo.rwd.length, 1);
+  // 继续摸宝：只耗次数不耗天；num 累加到 6 后下一次折算仙玉
+  SC.cbgInfo.count = 20;
+  let last = null;
+  for (let i = 0; i < 6; i++) last = withRandom(0, () => E.cbgDraw(SC));
+  assert.equal(SC.actInfo.totalDays, 25, '后续摸宝不再扣天');
+  assert.equal(SC.bw[90101].num, 6, '重复获得 num 累加到 6');
+  const xy0 = SC.base.xianyu;
+  last = withRandom(0, () => E.cbgDraw(SC));
+  assert.ok(last.ok && last.returnJade === D.baow[90101].return && SC.base.xianyu === xy0 + D.baow[90101].return, '满阶折算仙玉');
+  assert.equal(SC.bw[90101].num, 6, '折算后不再增加宝物数量');
+  assert.equal(SC.cbgInfo.rwd[SC.cbgInfo.rwd.length - 1][1], D.baow[90101].return, 'rwd 记录折算');
+  // 次数为 0 时不能摸宝；视频（本复刻直接）+2 次一次
+  SC.cbgInfo.count = 0; SC.cbgInfo.isVideo = false;
+  assert.equal(E.cbgDraw(SC).ok, false, '次数为 0 不能摸宝');
+  assert.ok(E.cbgVideo(SC).ok && SC.cbgInfo.count === 2 && SC.cbgInfo.isVideo === true, '视频回调 +2 次');
+  assert.equal(E.cbgVideo(SC).ok, false, '每次进入只能看一次视频');
+  // 结束：日志 key 15、行动 928 移除、不额外扣天、状态重置
+  const td = SC.actInfo.totalDays;
+  const ce = E.cbgEnd(SC);
+  assert.ok(ce.ok && ce.text.indexOf('进入藏宝阁，摸宝得到') === 0 && ce.text.indexOf('玄黄珠') >= 0, '结束日志文案');
+  const dl = SC.dialog[SC.dialog.length - 1];
+  assert.ok(dl && dl.key === 15 && dl.val === ce.text, '日志 key 15');
+  assert.ok(!SC.actInfo.actList.includes(928), '藏宝阁行动移除');
+  assert.equal(SC.actInfo.totalDays, td, '结束不额外扣天');
+  assert.equal(SC.cbgInfo.count, -1, '结束重置 count=-1');
+  assert.equal(SC.cbgInfo.rwd.length, 0, '结束清空 rwd');
+  assert.equal(SC.actInfo.curAction, null, 'curAction 清空');
+  // 天数不足 5 时首次摸宝被拒绝（不扣成负数）
+  SC.actInfo.totalDays = 3; SC.cbgInfo = { rwd: [], count: 1, isVideo: false };
+  const fd = E.cbgDraw(SC);
+  assert.ok(fd.ok === false && SC.actInfo.totalDays === 3 && SC.cbgInfo.count === 1 && SC.cbgInfo.rwd.length === 0, '天数不足不摸宝');
+  // 月初重置 & 行动池能在 8 个月后出现 928
+  SC.actInfo.totalDays = 30; SC.cbgInfo = { rwd: [[90101, 0]], count: 0, isVideo: true };
+  E.rollActions(SC);
+  assert.ok(SC.cbgInfo.count === -1 && SC.cbgInfo.rwd.length === 0 && SC.cbgInfo.isVideo === false, '新月份重置藏宝阁');
+  let poolCbg = false; const SPC = E.newState(); E.confirmCandidate(SPC, E.rollCandidates(SPC)[0], { linggen: 1101, modOn: false });
+  for (let m = 0; m < 100; m++) { SPC.base.gameTime++; E.rollActions(SPC); if (SPC.actInfo.actList.includes(928)) { poolCbg = true; break; } }
+  assert.ok(poolCbg, '行动池在 8 月后可出现藏宝阁(928)');
+  console.log('藏宝阁 OK：首次扣 5 天/重复入包/满阶折算仙玉/视频+2/日志 15');
+}
+
 console.log('\n全部引擎自检通过 ✔');

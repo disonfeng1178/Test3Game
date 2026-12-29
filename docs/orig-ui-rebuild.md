@@ -205,3 +205,11 @@ node tools/prefab_list.mjs WGongfa                        # 只列带文字/按�
 - 界面（orig-game.js）：form 10 在 `onCardClick` 走 `startZongmensl`（`state==0 → WZongmensl1`，否则 `WZongmensl`）。`WZongmensl1` 写宗门等级/境界/可闯关卡；`WZongmensl` 写第 N 关、两行内容、本关奖励、累计奖励、成功率、按 state 切换 `btn_next`/`label_tip_max`/`label_tip_fail`/`label_rate`；`btn_next` 胜则重绘、败弹 `WZongmensl2`（闯关失败）；`结束试炼` 在 `start==cur` 时直接 `slEnd`，否则弹 `WZongmensl3`（显示累计奖励，确定 → `slGrant`+`slEnd` 回大厅）。
 - 踩坑：prefab 数据里 WZongmensl1 的根节点路径是 `WA1/...`、WZongmensl 是 `WDuanzaofan/...`，但渲染器 `render(name)` 的 DOM `data-path` 以**层名**（`WZongmensl1/`、`WZongmensl/`）为前缀（`build()` 的 parentPath 从 name 开始）；用 prefab 根名写 `h.find/h.on` 会全部落空（静默不绑定）。改为层名前缀后审计通过。
 - 自检：`og_audit.mjs` 新增 89~93（`Zongmensl1 → 确定 → WZongmensl → 设 curRate=1 点闯关 → 第 2 关 → Zongmensl2 失败弹窗 → 关闭 → Zongmensl3 奖励 → 确定回大厅`），共 129 个画面状态，0 违规 0 JS 异常。
+
+## 17. 第十三轮：藏宝阁（WCangbaoge1 / WCangbaoge / WCangbaoge2）
+
+- 数据：`tools/build_data.mjs` 新增 `D.cangbg`（`xxrs_cangbg` 按 `zm_lv1_zm_lv2` 分组）；复用既有 `D.baow`（`xxrs_baow`：name/grade/type/return）与 `D.baowUp`（`xxrs_baow_up` 按宝物 `lv` 升序的 `{value,num,des}` 数组）。满阶阈值对齐原版 MTable 分组：`num = 1 + Σ(所有行 num)`，`maxLv = 行数`。
+- 引擎：`cbgInfo = {rwd:[], count:-1, isVideo:false}`（`count<0` 表示本月尚未进入；月初 `rollActions` 重置 `count=-1`）。`cbgConfirm`、`cbgDraw`、`cbgVideo`、`cbgEnd` 逐字复刻 `WCangbaoge.getRwd/endAct`：首次摸宝才扣 5 天（`if rwd.length===0`）、满阶（或本次累计达到阈值）折算仙玉、`endAct(0)` 移除行动 928（20% 行动事件）。
+- 界面：`WCangbaoge1` 开始窗（`当前{宗门}{职位}` rich、`每次进入可摸宝N次`）；`WCangbaoge` 主窗（`scr/view/content` manual 列表、`node_clone` 模板克隆行、满阶标记 `spr_max`、`label_num` 剩余次数；`!isVideo && count===0` 时显示 `离开`+`+2次` 并隐藏 `摸宝`；`isVideo=true` 时恢复 `离开`）；`WCangbaoge2`（克隆节点 `node_clone_sy` 直接显示当前宝物，不用模板）。`dialogLine` 新增 `case 15` 直接返回日志文本。
+- 踩坑：从 `WCangbaoge1` 确认进入会把次数重置为当前职位的 `baow_num`（如杂役弟子=1），审计脚本在第一次摸宝后应直接走 `+2次` 视频分支出两次摸宝，而不是在 `count=0` 时点隐藏的 `摸宝`（`click()` 不检查可见性）。
+- 自检：`node tools/test_engine.mjs`（新增藏宝阁断言）、`node tools/og_flow.mjs`、`node tools/og_audit.mjs`（137 状态 0 违规 0 JS 异常）。

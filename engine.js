@@ -57,6 +57,7 @@
       ylInfo: { role: [], roleCount: 0, refuse: [], rwd: [], state: 0, event: [], days: 0, day: 0, des: [], sexType: 0, pending: null },
       mjInfo: { mjList: [], state: 0, event: [], day: 0, days: 0, idx: 0, power: 0, pk: null, poz: null },
       slInfo: { start: 0, cur: 0, max: 0, rwd: [[], [], [], [], [], []], curId: 0, state: 0, maxlv: 0 },
+      cbgInfo: { rwd: [], count: -1, isVideo: false },
       gf: { list: [], first: false, power: 0 },
       ls: { list: [], power: 0, point: 0, add: 0 },
       lq: { list: [], power: 0 },
@@ -194,6 +195,7 @@
     S.ylInfo = ylBlank(); // 原版：新月份重置游历（initYlInfo）
     S.mjInfo = mjBlank(); // 原版：新月份重置秘境（initMjInfo）
     S.slInfo = slResetMonth(S); // 原版：新月份重置宗门试炼（initSlInfo，保留 maxlv）
+    S.cbgInfo = { rwd: [], count: -1, isVideo: false }; // 原版：新月份重置藏宝阁（cbgInfo.count = -1）
     var picked = [], locked = null;
     for (var l = 0; l <= b.zmlv; l++) {
       var rows = D.actions.filter(function (a) { return a.zm_level === l; });
@@ -789,7 +791,7 @@
 
   /* ---------------- 行动入口 ---------------- */
   var UNSUPPORTED = {
-    13: '藏宝阁', 14: '宗门产业',
+    14: '宗门产业',
     16: '深渊魔窟', 17: '宗门禁地'
   };
 
@@ -2217,6 +2219,68 @@
     return { ok: true, start: v0, end: v1, maxlv: maxlv, text: v0 > v1 ? '本次宗门试炼，未通过任何关卡' : (v0 === v1 ? '本次宗门试炼，通过第' + v0 + '关' : '本次宗门试炼，通过第' + v0 + '~' + v1 + '关') };
   }
 
+  /* ---------------- 藏宝阁（WCangbaoge1 进入 / WCangbaoge 摸宝 / WCangbaoge2 结果） ---------------- */
+  function cbgAction() { return D.actions.filter(function (x) { return x.form === 13; })[0] || null; }
+  function cbgBlank() { return { rwd: [], count: -1, isVideo: false }; }
+  function cbgEnsure(S) {
+    if (!S.cbgInfo || typeof S.cbgInfo.count !== 'number') S.cbgInfo = cbgBlank();
+    var c = S.cbgInfo;
+    if (!Array.isArray(c.rwd)) c.rwd = [];
+    if (typeof c.isVideo !== 'boolean') c.isVideo = false;
+    return c;
+  }
+  function cbgPos(S) { // 原版 zwInfo（xxrs_zm_position 当前职位行）
+    var pos = zmPosRow(S.zm.zmlv || 1, S.base.zhiwei || 1) || D.zmPos[0];
+    return { pos: pos, baowNum: pos.baow_num || 0, richName: itemStrCls(pos.shenfen || '', pos.grade || 1), shenfen: pos.shenfen || '' };
+  }
+  function cbgBaowUp(id) { // 对齐 MTable xxrs_baow_up 分组：list / maxLv / num = 1 + Σnum
+    var list = D.baowUp[id] || [], t = 1;
+    list.forEach(function (u) { t += u.num || 0; });
+    return { list: list, maxLv: list.length, num: t };
+  }
+  function cbgConfirm(S) { // WCangbaoge1.btn_confirm
+    var c = cbgEnsure(S), p = cbgPos(S);
+    c.rwd = []; c.count = p.baowNum; c.isVideo = false;
+    return { ok: true, count: c.count };
+  }
+  function cbgDraw(S) { // WCangbaoge.getRwd
+    var c = cbgEnsure(S);
+    if (c.count <= 0) return { ok: false, msg: '没有可摸宝次数' };
+    if (!c.rwd.length && (S.actInfo.totalDays || 0) < 5) return { ok: false, msg: '本月剩余行动天数不足' }; // shortcut: 原版直接减为负；这里在首次摸宝前拦住
+    var zmlv = S.zm.zmlv || 1, pool = null, kk;
+    for (kk in D.cangbg) { var n = kk.split('_'); if (zmlv >= Number(n[0]) && zmlv <= Number(n[1])) { pool = D.cangbg[kk]; break; } }
+    if (!pool || !pool.length) return { ok: false, msg: '藏宝阁数据缺失' };
+    var e = U.pick(pool).baow_id;
+    var s = D.baow[e]; if (!s) return { ok: false, msg: '宝物数据缺失' };
+    var o = S.bw[e], lv = o ? (o.lv || 1) : 1, k = (o ? (o.num || 0) : 0) + 1;
+    var up = cbgBaowUp(e), w = true;
+    if (lv < up.maxLv) { for (var m = 0; m < lv; m++) k += (up.list[m] && up.list[m].num) || 0; if (k < up.num) w = false; }
+    var r = 0, got = null;
+    if (w) { r = s.return || 0; S.base.xianyu += r; }
+    else { if (S.bw[e]) S.bw[e].num = (S.bw[e].num || 0) + 1; else S.bw[e] = { id: e, num: 0, lv: 1 }; got = S.bw[e]; }
+    if (!c.rwd.length) S.actInfo.totalDays -= 5; // 原版：首次摸宝才扣 5 天
+    c.rwd.push([e, r]);
+    c.count -= 1;
+    var desc = (up.list[0] && up.list[0].des) || '';
+    return { ok: true, baowId: e, name: s.name, grade: s.grade, desc: desc, returnJade: r, bw: got, count: c.count, rwdLen: c.rwd.length, totalDays: S.actInfo.totalDays };
+  }
+  function cbgVideo(S) { // WCangbaoge.lay_btn/btn_video 回调（本复刻无广告：直接 +2 次，每次进入仅一次）
+    var c = cbgEnsure(S);
+    if (c.isVideo || c.count !== 0) return { ok: false, msg: '当前不能增加摸宝次数' };
+    c.isVideo = true; c.count = 2;
+    return { ok: true, count: c.count };
+  }
+  function cbgEnd(S) { // WCangbaoge.endAct：写日志 15 + 重置 + endAct(0)（移除 928、可触发行动事件）
+    var c = cbgEnsure(S), txt = '进入藏宝阁，摸宝得到';
+    c.rwd.forEach(function (it, i) { var b = D.baow[it[0]]; if (!b) return; txt += (i > 0 ? '，' : '') + itemStrCls(b.name, b.grade); });
+    pushDialog(S, { key: 15, val: txt });
+    c.rwd = []; c.count = -1; c.isVideo = false;
+    var a = cbgAction();
+    if (a && S.actInfo.actList.indexOf(a.id) >= 0) S.actInfo.curAction = a;
+    endAct(S, 0);
+    return { ok: true, text: txt };
+  }
+
   /* ---------------- 玩家公开快照（在线排行榜/擂台/拜访等公共数据的最小集合；格式见 docs/snapshot-format.md） ---------------- */
   function publicSnapshot(S, extra) {
     extra = extra || {};
@@ -2269,6 +2333,7 @@
     ylBegin: ylBegin, ylCancel: ylCancel, ylInviteList: ylInviteList, ylInvite: ylInvite, ylOpen: ylOpen, ylMakeEvent: ylMakeEvent, ylPick: ylPick, ylSummary: ylSummary, ylEnd: ylEnd, ylRateRow: ylRateRow, ylEnsure: ylEnsure,
     mjEnsure: mjEnsure, mjSetData: mjSetData, mjListInfo: mjListInfo, mjEnter: mjEnter, mjEventType: mjEventType, mjPozInfo: mjPozInfo, mjPozRes: mjPozRes, mjBoxRes: mjBoxRes, mjPkInfo: mjPkInfo, mjPkRes: mjPkRes, mjEndEvent: mjEndEvent, mjFinish: mjFinish, mjCur: mjCur, mjRow: mjRow,
     slEnsure: slEnsure, slResetMonth: slResetMonth, slRate: slRate, slRankInfo: slRankInfo, slBegin: slBegin, slStage: slStage, slNext: slNext, slGrant: slGrant, slEnd: slEnd, slRewardText: slRewardText,
+    cbgEnsure: cbgEnsure, cbgPos: cbgPos, cbgConfirm: cbgConfirm, cbgDraw: cbgDraw, cbgVideo: cbgVideo, cbgEnd: cbgEnd, cbgAction: cbgAction,
     applyTufaChoice: applyTufaChoice, eventContent: eventContent, publicSnapshot: publicSnapshot,
     addGong: addGong, addLs: addLs, addLq: addLq, addCl: addCl, addDy: addDy,
     UNSUPPORTED: UNSUPPORTED

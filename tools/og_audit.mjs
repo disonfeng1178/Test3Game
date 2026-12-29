@@ -402,6 +402,18 @@ try {
   await openAudit('Zongmensl3'); await audit('92-zongmensl3'); await shot('92-zongmensl3');
   await click('btn_cofirm'); await sleep(300); await audit('93-zongmensl-after'); await shot('93-zongmensl-after');
 
+  // ===== 藏宝阁：进入确认 / 主窗 / 摸宝结果 / 累计列表 / 次数用尽 / 离开 =====
+  await openAudit('Cangbaoge1'); await audit('94-cangbaoge1'); await shot('94-cangbaoge1');
+  await click('btn_confirm'); await sleep(260); await audit('95-cangbaoge'); await shot('95-cangbaoge');
+  await click('btn_next'); await sleep(280); await audit('96-cangbaoge-result'); await shot('96-cangbaoge-result');
+  await click('btn_over'); await sleep(240); await audit('96b-cangbaoge-list'); await shot('96b-cangbaoge-list');
+  await click('btn_video'); await sleep(220); await audit('97-cangbaoge-video'); await shot('97-cangbaoge-video');
+  await click('btn_next'); await sleep(280); await audit('97b-cangbaoge-result'); await shot('97b-cangbaoge-result');
+  await click('btn_over'); await sleep(240);
+  await click('btn_next'); await sleep(280); await audit('97c-cangbaoge-result2'); await shot('97c-cangbaoge-result2');
+  await click('btn_over'); await sleep(240);
+  await click('btn_next'); await sleep(300); await audit('98-cangbaoge-after'); await shot('98-cangbaoge-after');
+
   // 输出报告
   let total = 0;
   for (const tag in report) {
