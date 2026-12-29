@@ -228,3 +228,12 @@ node tools/prefab_list.mjs WGongfa                        # 只列带文字/按�
 - 引擎：`mkInfo`（月初 `rollActions` 重置）；`mkSetData` 对齐原版 `setMkData`；`mkEnter` 进入即扣魔窟 `days` 并设 `curAction=931`；`mkCur` 计算成功率（击杀 `floor(power/opp*100)`，逃跑 `×2`，≤100）；`mkKill/mkEscape` 结算（异火奖励、50% 重伤、`setHurtInfo(2)`）；`mkShoufu` 收服异火（`S.yh.list` 上限 `stInfo.yih_num`，超限转 `WSymk4` 炼化已有异火）；`mkLihuaNew` 击杀所得直接炼化；`mkYhInfo/mkLihuaOwn` 异火列表/炼化已有（`redYh` 语义：移出列表并战力量加 `lh_power`）；`mkFinish` 重置并 `endAct(0)` 移除 931。`ylRewardInfo` 新增 case 16（异火池）。
 - 界面：`WSymk1`（6 卡列表）→ `WSymk`（发现/自己/成功率1/成功率2/逃跑/击杀）→ `WSymk3` 击杀结果（成功：异火名/品阶/战力/收服/炼化；失败：随机文案+重伤）或 `WSymk2` 逃跑结果 → `WSymk4` 异火满时炼化选择 → `WSymk5` 炼化确认。数据路径前缀以层名为准（WSymk1/... 等）。
 - 踩坑：`WSymk` 无 `btn_exit` 节点（`callWindow('WSymk/btn_exit')` 由代码触发：`initMkInfo + endAct(0)`）；`WSymk4` 列表容器在 `node_scr/New ScrollView/view/content`；`WSymk3` 的 `node_res/node_suc|node_fail` 默认隐藏需按结果显隐。
+
+
+## 20. 第十六轮：宗门禁地（WZmjd / WZmjd1 / WZmjd2）
+
+- 数据：`xxrs_zmjd`（5 类事件按 `type`）、`zmjd_bh`/`zmjd_lgbd`/`zmjd_ym`/`zmjd_zf`（按 `state1_state2`）、`zmjd_ymjl`（按 `ym_id`）、`zmjd_pz`（按 `zf_id`）、`shenq`（按 `grade`）与 `shenq_up`（按 `shenq_id`，升序 lv）。
+- 引擎：`jdInfo {state,type,days,event}`（`jdBegin` 首次进入扣 5 天并抽事件；`jdEnd` 重置 state 并以 0 天 `endAct` 移除 932）；事件 1~5：剧情、宝盒（`jdType2Info` sz/wp 两形态）、练功宝地（`+修为 +战力`）、妖魔/剑阵（成功率来自 `floor(power/opp*100)` 与 `*2`，上限 100；剑阵按 `zmjd_pz` 的 `power` 区间取 `rate3..4` 与 `rate1..2`）；胜利用 `jdPickSq` 按 `award_grade1..6_rate` 权重选神器品阶再随机神器，已有则转化 `return` 仙玉；失败 50% 重伤（`bfHurtSelf(S,2)`）；逃跑复用 `WSymk2` 文案。
+- 界面：`WZmjd` 主窗（`node_layout` 逐行显示 4 段剧情，`btn_next` 推进；`node_res/node_1..5` 初始全隐藏，4 行结束后只显示当前事件面板）；`WZmjd1` 击杀妖魔结果 / `WZmjd2` 破阵结果（`node_suc`/`node_fail`、`node_get` 重复转化提示）；`WSymk2` 逃跑结果。行动卡：`jdInfo.state==1` 直接进；否则 `node_use_days2` 固定天数确认后 `execAction` 分支 form 17。
+- 踩坑：`node_res/node_5` 底部按钮在 prefab 中默认显示，需在 `winZmjd` 初始化时把 `node_res` 与 `node_1..5` 全部隐藏，`showRes()` 才重新显示 `node_res` 与当前 type 面板。
+- 自检：`og_audit.mjs` 扩到 171 个画面状态（110~118b）0 违规 0 JS 异常；`test_engine.mjs` 宗门禁地段全部通过。

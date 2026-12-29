@@ -26,7 +26,7 @@ python3 -m http.server 8123
 4. **行动流程**：
    - 点卡片 → 原版 `node_use_days`（滑杆自选天数：练功房/探索/采药）或 `node_use_days2`（固定天数确认：藏经阁）→ 执行；
    - 结果用原版 `PActRes` 弹窗；练功房第 6 月起出现原版"广告 x3修为"按钮；探索遭遇用 `PActRes` 双按钮（捕捉/击杀）；
-   - 已实现行动：藏经阁、练功房、地点探索（捕捉/击杀/受伤）、采药、炼丹、炼器、宗门任务、玄榜、擂台战、仙道大会、拜访、拍卖会、游历、秘境、宗门试炼、藏宝阁、宗门产业、深渊魔窟；其余行动（宗门禁地）卡片可点但提示"未复刻"，不扣天数；
+   - 已实现行动：藏经阁、练功房、地点探索（捕捉/击杀/受伤）、采药、炼丹、炼器、宗门任务、玄榜、擂台战、仙道大会、拜访、拍卖会、游历、秘境、宗门试炼、藏宝阁、宗门产业、深渊魔窟、宗门禁地（原版行动玩法已全部接入）；
    - 下月：有剩余天数时弹原版 `WXiayue` 确认；月结弹窗显示月俸与本月记事。
 5. **信息 `WXinxi`**：全部字段（名字/战力/气运/灵根/境界/修为进度/成功率/宗门/月俸/简介/背包统计）→ 破境进入 **`WXinxi1`**：当前→下一境界、上限变化、消耗修为、成功率、破境丹（每次 +1 枚）、破境按钮 → 原版 `WXinxi3`（成功）或 `WXinxi4`（失败）。
 6. **功法 `WGongfa`**：已修炼/未修炼/融合三个页签；卡片（原版 `node_clone_sy` 模板）：属性图标、名字、品阶、层数、战力、修为消耗、修炼/升层按钮+红点、已满/属性不匹配提示；融合页用原版模板选择未修炼功法融合。
@@ -54,7 +54,7 @@ python3 -m http.server 8123
 - **破境丹选枚数 `WXinxi2`**：`WXinxi1` 点破境丹按钮打开；显示当前境界每枚加成、1~maxCount 滑杆（`maxCount = min(持有数, ceil((10000-基础成功率-已加)/每枚加成))`）、已选枚数与成功率增量、确定后按枚数服用并回到破境窗口。
 - **融合结果 `WGongfa2 / WLingshou2 / WLingqi2`**：功法/灵兽/灵器融合成功后展示原版结果窗口（恭喜获得 + 名字/品阶/1 级战力/等级品阶 + 确定）。
 
-**仍未复刻**：`WLiandf1` 按份数精确选择投入灵草的交互（原版可选择具体份数；当前为引擎的"按顺序取用至多 100 份"自动预算）、`WDuanzaofan1` 材料加/减/输入框逐项调节（当前为全选或只选铸材）、功法遗忘 `WGongfa3`（仍隐藏）、`PLoading` 等启动流程；以及下方列出的原版玩法本身。
+**仍未复刻**：`WLiandf1` 按份数精确选择投入灵草的交互（原版可选择具体份数；当前为引擎的"按顺序取用至多 100 份"自动预算）、`WDuanzaofan1` 材料加/减/输入框逐项调节（当前为全选或只选铸材）、功法遗忘 `WGongfa3`（仍隐藏）、`PLoading` 等启动流程。
 
 **第四轮已补：NPC / 交情 / 随机事件 / 月事件 / 交往窗口 / 公开快照**
 
@@ -132,14 +132,18 @@ python3 -m http.server 8123
 - 引擎：`S.mkInfo = {mkList:[{id,state}], state, idx, xm, curDay, rate1, rate2, award}`（`mkEnsure/mkSetData` 对齐原版 `WSymk1.setMkData`：按 `D.symk` 的 `min_state` 分组筛可达候选取 1 个必出 + 其余 20% 概率最多 5 个；`state` 0 未进 / 1 已探索；`disp=2` 不可进）；`mkEnter`（校验境界与天数，随机抽 `xm`：`state=rnd(state1,state2)`、`power=rnd(power1,power2)`、`award=award1|award2`，进入即扣 `symk.days` 天并设 `curAction=931`）；`mkCur`（`rate1=min(100,floor(power/xm.power*100))`、`rate2=min(100,floor(power/xm.power*100*2))`，两行成功率）；`mkKill`（`100*random < rate1` 胜：从 `ylRewardInfo` case 16 的异火池抽 1 个 `award`；负：50% 重伤 + 两种文案）；`mkEscape`（`100*random < rate2` 胜；失败重伤）；`mkShoufu`（异火数 < `stInfo.yih_num` 入 `S.yh.list` 并 `recalc`，满则转 `WSymk4` 选炼化）；`mkLihuaNew`（击杀所得异火直接炼化：`base.power += lh_power`，不入包）；`mkYhInfo/mkLihuaOwn`（异火列表与已拥有异火炼化：从 `S.yh.list` 移除并加 `lh_power` 战力）；`mkFinish`（重置 `mkInfo` 并以 0 天调 `endAct` 移除行动 931）。
 - 界面：行动卡（form 16）→ `WSymk1`（6 张魔窟卡：魔窟名、`N级以上境界可进入`、`进入耗时N天`、进入/已探索/置灰）→ `WSymk` 战斗窗（发现邪魔：名字/境界/战力/描述；自己：境界/战力；`成功率 X%` 逃跑与击杀）→ 击杀 `WSymk3`（成功：恭喜获得 异火名/黄级上品/战力/收服·炼化；失败：随机文案+重伤）或 逃跑 `WSymk2`（成功/失败）→ `WSymk4` 异火列表（`X境界最多可拥有 N/M异火`、每行异火名/品阶/战力/炼化）→ `WSymk5` 炼化确认（`炼化后，异火消失，战力+X%，你确定要将该异火炼化吗？`）。`dialogLine` 无新增 key。
 - 自检：`test_engine.mjs` 新增深渊魔窟断言（列表 1~6 个/首个境界可达、进入扣对应天数、重复进入拒绝、成功率范围与文案、强制击杀胜/败、收服入包与异火战力重算、异火满转炼化、直接炼化新异火、已拥有异火炼化、逃跑胜/败与重伤、`mkFinish` 重置+移除 931、`rollActions` 重置、行动池 130 月内出现 931）；`og_audit.mjs` 扩到 154 个画面状态（103 列表、104 战斗、105 击杀成功、105b 收服后、106 击杀失败、106b、107 逃跑、107b、108 异火列表、109 炼化确认、109b），0 违规 0 JS 异常。
-- 仍未复刻（按建议顺序继续）：宗门禁地（`WZmjd*`）。
+**第十五轮已补：宗门禁地（`WZmjd` 主窗 / `WZmjd1` 击杀妖魔 / `WZmjd2` 破阵）**
 
-- 仍未复刻（按建议顺序继续）：宗门禁地（`WZmjd*`）。
+- 数据：`D.zmjd`（5 类事件类型 `{id,type,rate1,rate2}`）、`D.zmjdBh`/`D.zmjdLgbd`/`D.zmjdYm`/`D.zmjdZf`（按 `state1_state2` 分组）、`D.zmjdYmL`（按 `ym_id`）、`D.zmjdPz`（按 `zf_id`）、`D.shenqGrade`（神器按品阶分组）；`data.js` 76 张表。
+- 引擎：`S.jdInfo = {state,type,days,event}`（进入扣 5 天，不按月重置，`endAct` 后 state=0）；`jdBegin`（`state==0` 时 `dealEvent` 抽事件类型并按境界区间抽候选：2 宝盒 `award`、3 练功宝地 `xw`+`power`、4 妖魔 `ym`（战力/境界）、5 剑阵 `zf`+`rate1/rate2`）；`jdLines`（`getZmjdText` 4 段剧情文案，`{0}` 替换耗天，剑阵事件第 3 段为阵名）；`jdType2Info/jdType3Info/jdType4Info/jdType5Info`、`jdConfirm`（2 发奖、3 加修为与战力，随后 `jdEnd(S,true)`）、`jdResult`（击杀/破阵胜：按 `award_grade1..6_rate` 权重抽神器品阶再随机神器，已有同神器按 `return` 转化仙玉；负：50% 重伤 + 文案）、`jdYmFight/jdZfFight`（击杀/破阵、逃跑，逃跑失败重伤；结算后 `jdEnd(S,false)` 移出行动 932）、`jdEnd`（`endAct 0` 移除 932）。
+- 界面：行动卡（form 17）：`jdInfo.state==1` 直接 `startZmjd`，否则走原版 `node_use_days2` 固定天数确认（"每次耗时5天" + "进入宗门禁地有机会获得神器"）→ `WZmjd` 主窗（5 个剧情行按 `btn_next` 逐行出现，4 行后显示对应事件面板：type1 你一无所获 / type2 发现 宝盒（修为/灵石/仙玉图标或物品名/品阶/战力）/ type3 获得 修为与战力 / type4 发现 妖魔（境界/战力/成功率 逃跑/击杀）/ type5 剑阵（成功率 逃跑/破阵））→ `WZmjd1` 击杀妖魔结果 / `WZmjd2` 破阵结果（成功：恭喜获得 神器名/战力、重复神器转化仙玉；失败：文案+可能重伤），逃跑结果复用 `WSymk2`。
+- 自检：`test_engine.mjs` 新增宗门禁地断言（事件类型 1~5 命中与字段、进入扣 5 天且重开不重复扣、剧情 4 段与阵名替换、type2 功法入包、type3 加修为与战力、type4 击杀得神器/重复转化/失败文案、逃跑胜败与重伤、type5 破阵得神器、行动池出现 932）；`og_audit.mjs` 扩到 171 个画面状态（110 剧情第 1 行、111 type1、112 type2、113 type3、114 妖魔、114b 结果、115 剑阵、115b 结果、116 击杀成功、117 击杀失败、118 逃跑结果），0 违规 0 JS 异常。
+- 原版行动玩法已全部接入；剩余未接入的是非行动类界面/辅助功能（`PLoading`、天赐宝札、评价、内购、广告真实 SDK 等）。
 
 
 **多人/社交玩法的实现方案**：见 [`docs/multiplayer-plan.md`](docs/multiplayer-plan.md)（拍卖会/擂台战/玄榜/仙道大会/拜访 的需求拆解、服务端/快照设计、TapTap 小游戏 H5 / TapTap 制造 / TapSDK 三条落地路线与对比）。
 
-**未复刻的原版玩法**：宗门禁地，以及天赐宝札/评价/内购等；已实现：藏经阁～宗门任务、NPC 交情/信件/突发事件、玄榜、擂台战、仙道大会、拜访、拍卖会、游历、秘境、宗门试炼、藏宝阁、宗门产业、深渊魔窟。
+**原版行动玩法已全部接入**：藏经阁～宗门任务、NPC 交情/信件/突发事件、玄榜、擂台战、仙道大会、拜访、拍卖会、游历、秘境、宗门试炼、藏宝阁、宗门产业、深渊魔窟、宗门禁地；仍未接入的非行动类系统：天赐宝札、评价、内购、真实广告 SDK 等。
 
 ## 目录
 
@@ -164,7 +168,7 @@ tools/
   build_data.mjs      由 tools/source/tables.json 生成 data.js
   test_engine.mjs     规则引擎自检（通过）
   og_flow.mjs         无头 Chrome 交互自检 + 截图（创建→大厅→练功房→藏经阁→信息→破境→功法）
-  og_audit.mjs        文案/布局越界审计 + 逐屏截图（154 个状态，当前 0 违规）
+  og_audit.mjs        文案/布局越界审计 + 逐屏截图（171 个状态，当前 0 违规）
   shot.mjs            页面截图小工具
   source/             原版 xxrs_* 表、_CCSettings（ccsettings.json）、抽取脚本
 ```
@@ -175,7 +179,7 @@ tools/
 node tools/build_data.mjs       # 重建 data.js
 node tools/test_engine.mjs      # 规则引擎自检 + 24 个月模拟（通过）
 node tools/og_flow.mjs <截图目录>   # 真实浏览器点击整个流程（通过，无 JS 报错）
-node tools/og_audit.mjs <截图目录>  # 文案/布局自检：154 个画面状态，逐行检查文字是否越出节点盒/舞台（当前 0 违规）+ 每屏截图
+node tools/og_audit.mjs <截图目录>  # 文案/布局自检：171 个画面状态，逐行检查文字是否越出节点盒/舞台（当前 0 违规）+ 每屏截图
 node tools/prefab_export.mjs ...   # 重新生成 ui-prefabs.js（需要 APK 解包目录）
 ```
 

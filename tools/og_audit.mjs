@@ -438,6 +438,32 @@ try {
   await openAudit('ShenyuanLh'); await audit('109-shenyuan-lh'); await shot('109-shenyuan-lh');
   await click('btn_confirm'); await sleep(240); await audit('109b-shenyuan-after-lh'); await shot('109b-shenyuan-after-lh');
 
+  // ===== 宗门禁地 =====
+  await openAudit('Zmjd'); await audit('110-zmjd-line1'); await shot('110-zmjd-line1');
+  for (let i = 0; i < 4; i++) { await click('btn_next'); await sleep(70); }
+  await sleep(200); await audit('111-zmjd-type1'); await shot('111-zmjd-type1');
+  await click('btn_confirm'); await sleep(260); await audit('111b-zmjd-after1'); await shot('111b-zmjd-after1');
+  await openAudit('Zmjd2'); for (let i = 0; i < 4; i++) { await click('btn_next'); await sleep(70); }
+  await sleep(220); await audit('112-zmjd-type2'); await shot('112-zmjd-type2');
+  await click('btn_confirm'); await sleep(260); await audit('112b-zmjd-after2'); await shot('112b-zmjd-after2');
+  await openAudit('Zmjd3'); for (let i = 0; i < 4; i++) { await click('btn_next'); await sleep(70); }
+  await sleep(220); await audit('113-zmjd-type3'); await shot('113-zmjd-type3');
+  await click('btn_confirm'); await sleep(260); await audit('113b-zmjd-after3'); await shot('113b-zmjd-after3');
+  await openAudit('Zmjd4'); for (let i = 0; i < 4; i++) { await click('btn_next'); await sleep(70); }
+  await sleep(220); await audit('114-zmjd-type4'); await shot('114-zmjd-type4');
+  await click('btn_js'); await sleep(280); await audit('114b-zmjd-result'); await shot('114b-zmjd-result');
+  await click('btn_exit'); await sleep(260); await audit('114c-zmjd-after4'); await shot('114c-zmjd-after4');
+  await openAudit('Zmjd5'); for (let i = 0; i < 4; i++) { await click('btn_next'); await sleep(70); }
+  await sleep(220); await audit('115-zmjd-type5'); await shot('115-zmjd-type5');
+  await click('btn_pz'); await sleep(280); await audit('115b-zmjd-result5'); await shot('115b-zmjd-result5');
+  await click('btn_exit'); await sleep(260); await audit('115c-zmjd-after5'); await shot('115c-zmjd-after5');
+  await openAudit('ZmjdWin'); await audit('116-zmjd-win'); await shot('116-zmjd-win');
+  await click('btn_exit'); await sleep(240);
+  await openAudit('ZmjdLose'); await audit('117-zmjd-lose'); await shot('117-zmjd-lose');
+  await click('btn_exit'); await sleep(240);
+  await openAudit('ZmjdEscape'); await audit('118-zmjd-escape'); await shot('118-zmjd-escape');
+  await click('btn_over'); await sleep(260); await audit('118b-zmjd-after-escape'); await shot('118b-zmjd-after-escape');
+
   // 输出报告
   let total = 0;
   for (const tag in report) {

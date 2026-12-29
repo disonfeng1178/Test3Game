@@ -1003,4 +1003,92 @@ console.log(`24个月模拟: 境界=${D.states[S5.base.state - 1].name} 战力=$
   console.log('深渊魔窟 OK：击杀/收服/炼化/逃跑/完成与重置正常');
 }
 
+// ===== 宗门禁地：事件 / 确认 / 逃跑 / 神器 / 重复转化 / 完成 =====
+{
+  const SJ = E.newState(); E.confirmCandidate(SJ, E.rollCandidates(SJ)[0], { linggen: 1101, modOn: false });
+  SJ.base.state = 13; SJ.actInfo.totalDays = 30; SJ.actInfo.actList = [932]; SJ.actInfo.curAction = null;
+  E.jdEnsure(SJ);
+  assert.equal(SJ.jdInfo.state, 0, 'jdInfo 初始 state=0');
+  for (let i = 0; i < E.D.zmjd.length; i++) {
+    const row = E.D.zmjd[i];
+    const rv = (row.rate1 - 0.5) / 10000;
+    assert.equal(withRandom(rv, () => E.jdEventType(SJ)), row.id, '事件类型 ' + row.id + ' 命中');
+    const de = withRandom(rv, () => E.jdDealEvent(SJ));
+    assert.equal(de.type, row.id, '事件 ' + row.id + ' 结算类型');
+    if (de.type === 2) assert.ok(de.event.award && String(de.event.award).split('|').length === 4, 'type2 award');
+    if (de.type === 3) assert.ok(de.event.xw !== null && de.event.power > 0, 'type3 xw/power');
+    if (de.type === 4) assert.ok(de.event.ym && de.event.ym.id > 0, 'type4 ym');
+    if (de.type === 5) assert.ok(de.event.zf && de.event.zf.id >= 1, 'type5 zf');
+  }
+  // jdBegin：进入扣 5 天；重复进入不再扣
+  const SJ2 = E.newState(); E.confirmCandidate(SJ2, E.rollCandidates(SJ2)[0], { linggen: 1101, modOn: false });
+  SJ2.base.state = 13; SJ2.actInfo.totalDays = 30; SJ2.actInfo.actList = [932]; SJ2.actInfo.curAction = null; E.jdEnsure(SJ2);
+  const b2 = withRandom(0, () => E.jdBegin(SJ2));
+  assert.ok(b2.ok && SJ2.jdInfo.state === 1 && SJ2.jdInfo.days === 5 && SJ2.actInfo.totalDays === 25, '进入禁地扣 5 天');
+  assert.equal(SJ2.actInfo.curAction.id, 932, 'curAction=932');
+  E.jdBegin(SJ2);
+  assert.equal(SJ2.actInfo.totalDays, 25, '重开不重复扣天');
+  // 文案 4 段
+  SJ2.jdInfo.type = 1; SJ2.jdInfo.event = {}; SJ2.jdInfo.days = 5;
+  const ln = E.jdLines(SJ2);
+  assert.ok(ln.length === 4 && ln[0].indexOf('进入禁地') === 0 && ln[3].indexOf('5') >= 0, 'type1 文案含天数');
+  // type2：award 11|1|1|1 显示与发放
+  SJ2.actInfo.actList = [932]; SJ2.jdInfo = { state: 1, type: 2, days: 5, event: { award: '11|1|1|1' } };
+  const i2 = E.jdType2Info(SJ2);
+  assert.ok(i2.ok && i2.sz === false && i2.d === 11 && i2.wp && i2.wp.name, 'type2 物品显示');
+  const g0 = SJ2.gf.list.length;
+  withRandom(0, () => E.jdConfirm(SJ2));
+  assert.ok(SJ2.gf.list.length === g0 + 1, 'type2 功法入包');
+  assert.equal(SJ2.jdInfo.state, 0, '确认后 state=0'); assert.ok(!SJ2.actInfo.actList.includes(932), '确认后移除 932');
+  // type3：加修为与战力
+  SJ2.actInfo.actList = [932]; SJ2.jdInfo = { state: 1, type: 3, days: 5, event: { xw: 1000, power: 100 } };
+  const i3 = E.jdType3Info(SJ2);
+  const xi0 = SJ2.base.xiuwei, bp0 = SJ2.base.power, td0 = SJ2.actInfo.totalDays;
+  assert.ok(i3.ok && i3.xw === 1000 && i3.power === 100, 'type3 info');
+  withRandom(0, () => E.jdConfirm(SJ2));
+  assert.ok(SJ2.base.xiuwei === xi0 + 1000 && SJ2.base.power === bp0 + 100, 'type3 奖励');
+  assert.ok(!SJ2.actInfo.actList.includes(932) && SJ2.actInfo.totalDays === td0, 'type3 完成后 0 天移除');
+  // type4 击杀胜 + 神器 + 重复转化
+  const SJ3 = E.newState(); E.confirmCandidate(SJ3, E.rollCandidates(SJ3)[0], { linggen: 1101, modOn: false });
+  SJ3.base.state = 13; SJ3.base.power = 1000; SJ3.actInfo.totalDays = 30; SJ3.actInfo.actList = [932]; E.jdEnsure(SJ3);
+  SJ3.jdInfo = { state: 1, type: 4, days: 5, event: { ym: { id: 1, name: '骷髅精', grade: 1, power: 1, state: 13 } } };
+  const i4 = E.jdType4Info(SJ3);
+  assert.ok(i4.ok && i4.rate1 === 100 && i4.rate2 === 100 && i4.rate1Text === '成功率 100%', 'type4 成功率');
+  const r4 = withRandom(0, () => E.jdYmFight(SJ3, false));
+  assert.ok(r4.ok && r4.win && r4.sqId > 0 && SJ3.sq[r4.sqId] && SJ3.sq[r4.sqId].lv === 1, 'type4 击杀胜得神器');
+  assert.ok(SJ3.sq.power > 0, '神器战力重算');
+  assert.equal(SJ3.jdInfo.state, 0); assert.ok(!SJ3.actInfo.actList.includes(932), '战斗后 state=0 移除 932');
+  const x0 = SJ3.base.xianyu, rr = E.jdResult(SJ3, true, r4.sqId, 'kill');
+  assert.ok(rr.ok && rr.win && rr.converted && rr.jade === E.D.shenq[r4.sqId].return, '重复神器转化仙玉');
+  assert.equal(SJ3.base.xianyu, x0 + rr.jade, '仙玉入账');
+  const f1 = withRandom(0.9, () => E.jdResult(SJ3, false, 0, 'kill'));
+  assert.ok(!f1.win && f1.hurt === false && f1.text.indexOf('毫发无伤') >= 0, '击杀失败无伤文案');
+  const f2 = withRandom(0.2, () => E.jdResult(SJ3, false, 0, 'pz'));
+  assert.ok(!f2.win && f2.hurt === true && f2.text.indexOf('重伤') >= 0 && SJ3.hurtInfo.state === 2, '破阵失败重伤');
+  // 逃跑胜/败
+  SJ3.hurtInfo.state = 0; SJ3.actInfo.actList = [932];
+  SJ3.jdInfo = { state: 1, type: 4, days: 5, event: { ym: { id: 1, name: '骷髅精', grade: 1, power: 1, state: 13 } } };
+  const es1 = withRandom(0, () => E.jdYmFight(SJ3, true));
+  assert.ok(es1.ok && es1.win === true && es1.label === '逃跑成功' && es1.text === '逃跑成功，你毫发无伤', '逃跑成功');
+  SJ3.actInfo.actList = [932];
+  SJ3.jdInfo = { state: 1, type: 4, days: 5, event: { ym: { id: 1, name: '骷髅精', grade: 1, power: 1000000000, state: 13 } } };
+  const es2 = withRandom(0.5, () => E.jdYmFight(SJ3, true));
+  assert.ok(es2.ok && es2.win === false && es2.text.indexOf('重伤') >= 0 && SJ3.hurtInfo.state === 2, '逃跑失败重伤');
+  // type5 破阵胜 + 文案第 3 段
+  SJ3.hurtInfo.state = 0; SJ3.actInfo.actList = [932];
+  SJ3.jdInfo = { state: 1, type: 5, days: 5, event: { zf: { id: 1, name: '冰火阵', grade: 1, rate1: 100, rate2: 100 } } };
+  const i5 = E.jdType5Info(SJ3);
+  assert.ok(i5.ok && i5.rate1 === 100 && i5.rate1Text === '成功率 100%', 'type5 info');
+  const l5 = E.jdLines(SJ3);
+  assert.ok(l5[2].indexOf('冰火阵') >= 0, 'type5 第 3 段为阵名');
+  const r5 = withRandom(0, () => E.jdZfFight(SJ3, false));
+  assert.ok(r5.ok && r5.win && r5.sqId > 0, 'type5 破阵胜得神器');
+  // 行动池可出现 932
+  const SPZ = E.newState(); E.confirmCandidate(SPZ, E.rollCandidates(SPZ)[0], { linggen: 1101, modOn: false });
+  SPZ.base.zmlv = 1; let has932 = false;
+  for (let m = 0; m < 80; m++) { SPZ.base.gameTime++; E.rollActions(SPZ); if (SPZ.actInfo.actList.includes(932)) { has932 = true; break; } }
+  assert.ok(has932, '行动池可出现宗门禁地 932');
+  console.log('宗门禁地 OK：事件 1~5/确认/逃跑/神器/重复转化/完成正常');
+}
+
 console.log('\n全部引擎自检通过 ✔');

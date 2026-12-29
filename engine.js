@@ -60,6 +60,7 @@
       cbgInfo: { rwd: [], count: -1, isVideo: false },
       cyInfo: null,
       mkInfo: null,
+      jdInfo: { state: 0, type: 0, days: 0, event: {} },
       gf: { list: [], first: false, power: 0 },
       ls: { list: [], power: 0, point: 0, add: 0 },
       lq: { list: [], power: 0 },
@@ -795,7 +796,6 @@
 
   /* ---------------- 行动入口 ---------------- */
   var UNSUPPORTED = {
-17: '宗门禁地'
   };
 
   function startAction(S, actionId, opts) {
@@ -2471,6 +2471,242 @@
     return { ok: true };
   }
 
+  /* ---------------- 宗门禁地（WZmjd 主窗 / WZmjd1 击杀妖魔 / WZmjd2 破阵；xxrs_zmjd* + 神器） ---------------- */
+  var JD_TXT = [
+    '进入禁地/被宗主发现/被其臭骂了一顿/罚你面壁{0}天',
+    '进入禁地/触发隐藏机关/意外发现神秘宝盒/上前查看',
+    '进入禁地/四处摸索/发现一处练功宝地/在此修炼上{0}天',
+    '进入禁地/封印在禁地的妖魔/突然挣脱了封印/出现在你面前',
+    '进入禁地/误入先辈所布下的/诛仙剑阵/陷入危机'
+  ];
+  function jdBlank() { return { state: 0, type: 0, days: 0, event: {} }; }
+  function jdEnsure(S) {
+    if (!S.jdInfo || typeof S.jdInfo.state !== 'number') S.jdInfo = jdBlank();
+    var j = S.jdInfo;
+    if (typeof j.type !== 'number') j.type = 0;
+    if (typeof j.days !== 'number') j.days = 0;
+    if (!j.event || typeof j.event !== 'object') j.event = {};
+    return j;
+  }
+  function jdAction() { return D.actions.filter(function (x) { return x.form === 17; })[0] || null; }
+  function jdInGroup(key, st) { var n = String(key).split('_'); return st >= Number(n[0]) && st <= Number(n[1]); }
+  function jdGroupPick(S, table) {
+    var st = S.base.state || 1;
+    for (var k in table) { if (jdInGroup(k, st)) return table[k]; }
+    return null;
+  }
+  function jdRatePick(rows, c1, c2) {
+    if (!rows || !rows.length) return null;
+    var a = U.rnd(1, 10000);
+    for (var i = 0; i < rows.length; i++) { if (rows[i][c1] <= a && a <= rows[i][c2]) return rows[i]; }
+    return null;
+  }
+  function jdEventType(S) {
+    var a = U.rnd(1, 10000);
+    for (var i = 0; i < D.zmjd.length; i++) { var r = D.zmjd[i]; if (r.rate1 <= a && a <= r.rate2) return r.id; }
+    return 1;
+  }
+  function jdDealEvent(S) { // 原版 WZmjd.dealEvent
+    var e = jdEventType(S), ev = {}, st = S.base.state || 1;
+    if (e === 2) {
+      ev.award = null;
+      var hit = jdRatePick(jdGroupPick(S, D.zmjdBh), 'rate1', 'rate2');
+      if (hit) ev.award = hit.award;
+    } else if (e === 3) {
+      ev.power = null; ev.xw = null;
+      var hit3 = jdRatePick(jdGroupPick(S, D.zmjdLgbd), 'rate1', 'rate2');
+      if (hit3) {
+        var aw3 = String(hit3.award).split('|').map(Number);
+        ev.xw = ylRewardInfo(S, aw3); ev.power = hit3.power;
+      }
+    } else if (e === 4) {
+      ev.ym = {};
+      var rows4 = jdGroupPick(S, D.zmjdYm);
+      if (rows4 && rows4.length) {
+        var p = U.pick(rows4);
+        ev.ym = { id: p.id, name: p.name, grade: p.grade, power: U.rnd(p.power1, p.power2), state: U.rnd(p.state3, p.state4) };
+      }
+    } else if (e === 5) {
+      ev.zf = { id: 1, name: '', grade: 1, rate1: 0, rate2: 0 };
+      var rows5 = jdGroupPick(S, D.zmjdZf);
+      if (rows5 && rows5.length) {
+        var h5 = U.pick(rows5);
+        ev.zf.id = h5.id; ev.zf.name = h5.name; ev.zf.grade = h5.grade;
+        var pzs = D.zmjdPz[h5.id] || [];
+        var p0 = power(S);
+        for (var z = 0; z < pzs.length; z++) {
+          if (p0 >= pzs[z].power1 && p0 <= pzs[z].power2) { ev.zf.rate1 = U.rnd(pzs[z].rate3, pzs[z].rate4); ev.zf.rate2 = U.rnd(pzs[z].rate1, pzs[z].rate2); break; }
+        }
+      }
+    }
+    return { type: e, event: ev };
+  }
+  function jdBegin(S) { // WZmjd.init：state==0 时触发事件、扣 5 天
+    var j = jdEnsure(S);
+    if (j.state === 0) {
+      var a = jdAction();
+      j.state = 1;
+      var de = jdDealEvent(S);
+      j.type = de.type; j.event = de.event;
+      j.days = a ? a.days : 5;
+      S.actInfo.totalDays -= j.days;
+      if (a && S.actInfo.actList.indexOf(a.id) >= 0) S.actInfo.curAction = a;
+    }
+    return { ok: true, state: j.state, type: j.type, days: j.days, event: j.event };
+  }
+  function jdLines(S) {
+    var j = jdEnsure(S), tpl = JD_TXT[Math.max(0, Math.min(4, (j.type || 1) - 1))];
+    return tpl.split('/').map(function (s, i) {
+      var out = s.replace('{0}', String(j.days || 0));
+      if (j.event && j.event.zf && i === 2) out = itemStrCls(j.event.zf.name || '', j.event.zf.grade || 1);
+      return out;
+    });
+  }
+  function jdType2Info(S) {
+    var j = jdEnsure(S), award = j.event && j.event.award;
+    if (!award) return { ok: false, msg: '神盒数据缺失' };
+    var t = String(award).split('|').map(Number);
+    var d = t[0], i = ylRewardInfo(S, t);
+    if (d <= 3) return { ok: true, sz: true, d: d, num: i, award: award };
+    var id = Array.isArray(i) ? i[0] : i;
+    var row = null, up = null;
+    if (d === 11) { row = D.gong[id]; up = D.gongUp ? D.gongUp[id] : null; }
+    else if (d === 14) { row = D.lingq[id]; up = D.lingqUp ? D.lingqUp[id] : null; }
+    else if (d === 12) { row = D.lingc[id]; }
+    else if (d === 13) { row = D.zhuc[id]; }
+    if (!row) return { ok: true, sz: false, d: d, id: id, wp: { name: '', type: 1, pinText: '', power: 0 } };
+    var pw = 0;
+    if (up) { var u0 = Array.isArray(up) ? up[0] : null; if (u0) pw = u0.power || 0; }
+    return { ok: true, sz: false, d: d, id: id, wp: { name: itemStrCls(row.name || '', row.grade || 1), type: row.type || 1, kind: row.kind || 0, pin: row.pin || 0, pinText: (row.kind ? KIND_TXT[row.kind - 1] + '级' + PIN_TXT[row.pin - 1] : ''), power: pw } };
+  }
+  function jdType3Info(S) {
+    var j = jdEnsure(S), ev = j.event || {};
+    return { ok: true, xw: ev.xw || 0, power: ev.power || 0 };
+  }
+  function jdType4Info(S) {
+    var j = jdEnsure(S), ym = j.event && j.event.ym;
+    if (!ym) return { ok: false, msg: '妖魔数据缺失' };
+    var st = D.states[Math.max(1, Math.min(D.states.length, ym.state || 1)) - 1] || D.states[0];
+    var p = power(S), opp = Math.max(1, ym.power || 1);
+    var r1 = Math.floor(p / opp * 100); if (r1 > 100) r1 = 100;
+    var r2 = Math.floor(p / opp * 100 * 2); if (r2 > 100) r2 = 100;
+    return { ok: true, ym: ym, stateName: st.name, stateGrade: st.grade, rate1: r1, rate2: r2, rate1Text: '成功率 ' + r1 + '%', rate2Text: '成功率 ' + r2 + '%', myPower: p };
+  }
+  function jdType5Info(S) {
+    var j = jdEnsure(S), zf = j.event && j.event.zf;
+    if (!zf) return { ok: false, msg: '剑阵数据缺失' };
+    return { ok: true, zf: zf, rate1: zf.rate1 || 0, rate2: zf.rate2 || 0, rate1Text: '成功率 ' + (zf.rate1 || 0) + '%', rate2Text: '成功率 ' + (zf.rate2 || 0) + '%' };
+  }
+  function jdRewardByType(S, d, i) {
+    switch (d) {
+      case 1: S.base.xiuwei += i; break;
+      case 2: S.base.lingshi += i; break;
+      case 3: S.base.xianyu += i; break;
+      case 4: if (i) addCl(S, 'lh', i[0], i[1]); break;
+      case 5: S.base.power += i; break;
+      case 6: S.base.lucky = (S.base.lucky || 0) + i; break;
+      case 11: (i || []).forEach(function (id) { addGong(S, id); }); break;
+      case 12: if (i) addCl(S, 'lc', i[0], i[1]); break;
+      case 13: if (i) addCl(S, 'zc', i[0], i[1]); break;
+      case 14: (i || []).forEach(function (id) { addLq(S, id); }); break;
+      case 15: (i || []).forEach(function (id) { addLs(S, id); }); break;
+    }
+  }
+  function jdEnd(S, hide) {
+    var j = jdEnsure(S);
+    j.state = 0;
+    var a = jdAction();
+    if (a && S.actInfo.actList.indexOf(a.id) >= 0) S.actInfo.curAction = a;
+    endAct(S, 0);
+    return { ok: true, hidden: hide !== false };
+  }
+  function jdConfirm(S) {
+    var j = jdEnsure(S);
+    if (j.type === 2) {
+      var info = jdType2Info(S);
+      if (info.ok && j.event.award) {
+        var t = String(j.event.award).split('|').map(Number);
+        jdRewardByType(S, t[0], ylRewardInfo(S, t));
+      }
+    } else if (j.type === 3) {
+      var ev = j.event || {};
+      S.base.xiuwei += (ev.xw || 0); S.base.power += (ev.power || 0);
+    }
+    jdEnd(S, true);
+    return { ok: true };
+  }
+  function jdPickSq(S, weightRow) {
+    if (!weightRow) return 0;
+    var total = 0, i, ws = [];
+    for (i = 1; i <= 6; i++) { var w = Number(weightRow['award_grade' + i + '_rate']) || 0; ws.push(w); total += w; }
+    if (total <= 0) return 0;
+    var r = U.rnd(1, total), acc = 0, grade = 1;
+    for (i = 0; i < 6; i++) { acc += ws[i]; if (r <= acc) { grade = i + 1; break; } }
+    var pool = D.shenqGrade[grade] || D.shenqGrade[String(grade)] || [];
+    if (!pool.length) return 0;
+    return U.pick(pool).id;
+  }
+  function jdZfRow(id) {
+    for (var k in D.zmjdZf) { var a = D.zmjdZf[k]; for (var i = 0; i < a.length; i++) if (a[i].id === id) return a[i]; }
+    return null;
+  }
+  function jdResult(S, win, sqId, kind) {
+    if (win) {
+      var d = D.shenq[sqId];
+      if (!d) return { ok: false, msg: '神器数据缺失' };
+      var ups = D.shenqUp[sqId] || [];
+      var power0 = (ups[0] && ups[0].power) || 0;
+      var owned = !!S.sq[sqId];
+      var jade = 0;
+      if (owned) { jade = d.return || 0; S.base.xianyu += jade; }
+      else { S.sq[sqId] = { id: sqId, lv: 1 }; recalc(S); }
+      return { ok: true, win: true, sqId: sqId, name: d.name, grade: d.grade, power: power0, converted: owned, jade: jade };
+    }
+    var hurt = Math.random() < 0.5;
+    if (hurt) bfHurtSelf(S, 2);
+    var text;
+    if (kind === 'pz') text = hurt ? '破阵失败，你身受<color=#f53838>重伤</color>' : '破阵失败，被同门救下，你毫发无伤！';
+    else text = hurt ? '击杀失败，你身受<color=#f53838>重伤</color>' : '击杀失败，妖魔不再追击，你毫发无伤！';
+    return { ok: true, win: false, hurt: hurt, text: text };
+  }
+  function jdYmFight(S, escape) {
+    var j = jdEnsure(S), ym = j.event && j.event.ym;
+    if (!ym) return { ok: false, msg: '妖魔数据缺失' };
+    var c = jdType4Info(S);
+    if (escape) {
+      var winE = 100 * Math.random() < c.rate2;
+      if (!winE) bfHurtSelf(S, 2);
+      var rr = { ok: true, kind: 'escape', win: winE, label: winE ? '逃跑成功' : '逃跑失败', text: winE ? '逃跑成功，你毫发无伤' : '逃跑失败，身受<color=#f53838>重伤</color>' };
+      jdEnd(S, false);
+      return rr;
+    }
+    var win = 100 * Math.random() < c.rate1;
+    var res;
+    if (win) res = jdResult(S, true, jdPickSq(S, D.zmjdYmL[ym.id] || D.zmjdYmL[String(ym.id)]), 'kill');
+    else res = jdResult(S, false, 0, 'kill');
+    res.kind = 'result'; res.source = 'kill';
+    jdEnd(S, false);
+    return res;
+  }
+  function jdZfFight(S, escape) {
+    var j = jdEnsure(S), zf = j.event && j.event.zf;
+    if (!zf) return { ok: false, msg: '剑阵数据缺失' };
+    if (escape) {
+      var winE = 100 * Math.random() < (zf.rate2 || 0);
+      if (!winE) bfHurtSelf(S, 2);
+      var rr = { ok: true, kind: 'escape', win: winE, label: winE ? '逃跑成功' : '逃跑失败', text: winE ? '逃跑成功，你毫发无伤' : '逃跑失败，身受<color=#f53838>重伤</color>' };
+      jdEnd(S, false);
+      return rr;
+    }
+    var win = 100 * Math.random() < (zf.rate1 || 0);
+    var res;
+    if (win) res = jdResult(S, true, jdPickSq(S, jdZfRow(zf.id)), 'pz');
+    else res = jdResult(S, false, 0, 'pz');
+    res.kind = 'result'; res.source = 'pz';
+    jdEnd(S, false);
+    return res;
+  }
+
   /* ---------------- 玩家公开快照（在线排行榜/擂台/拜访等公共数据的最小集合；格式见 docs/snapshot-format.md） ---------------- */
   function publicSnapshot(S, extra) {
     extra = extra || {};
@@ -2525,6 +2761,7 @@
     slEnsure: slEnsure, slResetMonth: slResetMonth, slRate: slRate, slRankInfo: slRankInfo, slBegin: slBegin, slStage: slStage, slNext: slNext, slGrant: slGrant, slEnd: slEnd, slRewardText: slRewardText,
     cbgEnsure: cbgEnsure, cbgPos: cbgPos, cbgConfirm: cbgConfirm, cbgDraw: cbgDraw, cbgVideo: cbgVideo, cbgEnd: cbgEnd, cbgAction: cbgAction,
     mkEnsure: mkEnsure, mkSetData: mkSetData, mkListInfo: mkListInfo, mkEnter: mkEnter, mkCur: mkCur, mkKill: mkKill, mkEscape: mkEscape, mkShoufu: mkShoufu, mkLihuaNew: mkLihuaNew, mkYhInfo: mkYhInfo, mkLihuaOwn: mkLihuaOwn, mkFinish: mkFinish, mkAction: mkAction,
+    jdEnsure: jdEnsure, jdAction: jdAction, jdBegin: jdBegin, jdLines: jdLines, jdType2Info: jdType2Info, jdType3Info: jdType3Info, jdType4Info: jdType4Info, jdType5Info: jdType5Info, jdConfirm: jdConfirm, jdYmFight: jdYmFight, jdZfFight: jdZfFight, jdEnd: jdEnd, jdResult: jdResult, jdPickSq: jdPickSq, jdDealEvent: jdDealEvent, jdEventType: jdEventType,
     cyAction: cyAction, cyBegin: cyBegin, cyCur: cyCur, cyFight: cyFight, cySettle: cySettle, cySkip: cySkip, cyRow: cyRow,
     applyTufaChoice: applyTufaChoice, eventContent: eventContent, publicSnapshot: publicSnapshot,
     addGong: addGong, addLs: addLs, addLq: addLq, addCl: addCl, addDy: addDy,

@@ -423,7 +423,7 @@
     h.setText('node_use_days/label_min', '1天');
     h.setText('node_use_days/label_max', S.actInfo.totalDays + '天');
     h.setText('node_use_days/label_cur', '本次' + key + '1天');
-    h.setText('node_use_days/label_des', ({ 1: '进入藏经阁可获得功法', 2: '修炼时间越长，获得修为越多', 3: '进入时间越长，越容易发现极品灵兽', 4: '采药时间越长，收获越多', 7: '进入拍卖会可参与竞拍' })[a.form] || '');
+    h.setText('node_use_days/label_des', ({ 1: '进入藏经阁可获得功法', 2: '修炼时间越长，获得修为越多', 3: '进入时间越长，越容易发现极品灵兽', 4: '采药时间越长，收获越多', 7: '进入拍卖会可参与竞拍', 17: '进入宗门禁地有机会获得神器' })[a.form] || '');
     ud.style.display = '';
   }
   function showUseDays2(a) {
@@ -431,7 +431,7 @@
     PEND = { act: a };
     h.setText('node_use_days2/label_title', a.name);
     h.setText('node_use_days2/lay_des/label_cur/label_cur', '每次耗时' + a.days + '天');
-    h.setText('node_use_days2/lay_des/label_des/label_des', ({ 1: '进入藏经阁可获得功法', 2: '修炼时间越长，获得修为越多', 3: '进入时间越长，越容易发现极品灵兽', 4: '采药时间越长，收获越多', 7: '进入拍卖会可参与竞拍' })[a.form] || '');
+    h.setText('node_use_days2/lay_des/label_des/label_des', ({ 1: '进入藏经阁可获得功法', 2: '修炼时间越长，获得修为越多', 3: '进入时间越长，越容易发现极品灵兽', 4: '采药时间越长，收获越多', 7: '进入拍卖会可参与竞拍', 17: '进入宗门禁地有机会获得神器' })[a.form] || '');
     ud.style.display = '';
   }
 
@@ -447,6 +447,7 @@
     if (a.form === 13) return startCangbaoge(a);
     if (a.form === 14) return startZongmenchanye(a);
     if (a.form === 16) return startShenyuan(a);
+    if (a.form === 17 && S.jdInfo && S.jdInfo.state === 1) return startZmjd(a);
     if (a.form === 7 && S.pmhInfo && S.pmhInfo.state === 1) return startPaimaihang(a);
     if (E.UNSUPPORTED[a.form]) return msg('未复刻', '「' + E.UNSUPPORTED[a.form] + '」在原版依赖 NPC / 独立子系统，本次复刻未包含（点击不消耗天数）。');
     if (a.form === 5) return winLiandf1(a);
@@ -474,6 +475,7 @@
       save(); var w4 = winCaiyao(res); refreshHall(); return w4;
     }
     if (a.form === 7) return startPaimaihang(a);
+    if (a.form === 17) return startZmjd(a);
     msg('提示', '该行动尚未接入');
   }
   function finishActRefresh() { save(); refreshHall(); }
@@ -2999,6 +3001,135 @@
     return h;
   }
 
+  /* ================= 宗门禁地：WZmjd（主窗）/ WZmjd1（击杀妖魔）/ WZmjd2（破阵）/ WSymk2（逃跑结果复用） ================= */
+  function startZmjd(a) {
+    var r = E.jdBegin(S); if (!r.ok) return msg('提示', r.msg);
+    save();
+    var h = winZmjd(a); refreshHall();
+    return h;
+  }
+  function closeZmjdLayers() {
+    L.slice().forEach(function (x) { if (/^(WZmjd|WSymk2)/.test(x.name)) removeLayer(x); });
+    refreshHall();
+  }
+  function winZmjd(a) {
+    var h = addLayer('WZmjd');
+    var lines = E.jdLines(S);
+    var jn = E.jdEnsure(S);
+    var lay = h.find('WZmjd/node_layout');
+    var items = Array.prototype.filter.call(lay.children, function (c) { return c.classList && c.classList.contains('og-node'); });
+    items.forEach(function (el, i) {
+      if (i >= lines.length) { el.style.display = 'none'; return; }
+      var lb = q(el, 'New Label');
+      if (lb) setRich(lb, lines[i]);
+      el.style.display = 'none';
+    });
+    h.show('WZmjd/node_res', false);
+    for (var zk = 1; zk <= 5; zk++) h.show('WZmjd/node_res/node_' + zk, false);
+    var idx = 0, resShown = false;
+    function paint() {
+      items.forEach(function (el, i) { if (i < lines.length) el.style.display = (i <= idx ? '' : 'none'); });
+      if (!resShown && idx >= lines.length - 1) { resShown = true; showRes(); }
+      relayout(h);
+    }
+    function showRes() {
+      var type = jn.type || 1;
+      h.show('WZmjd/node_res', true);
+      h.show('WZmjd/btn_next', false);
+      for (var k = 1; k <= 5; k++) h.show('WZmjd/node_res/node_' + k, k === type);
+      if (type === 2) {
+        var info = E.jdType2Info(S); if (!info.ok) return;
+        h.show('WZmjd/node_res/node_2/node_sz', info.sz);
+        h.show('WZmjd/node_res/node_2/node_wp', !info.sz);
+        if (info.sz) {
+          for (var n = 1; n <= 3; n++) h.show('WZmjd/node_res/node_2/node_sz/spr' + n, n === info.d);
+          setLabel(h.find('WZmjd/node_res/node_2/node_sz/label_num'), showVal(info.num));
+        } else {
+          var wp = info.wp || {};
+          setRich(h.find('WZmjd/node_res/node_2/node_wp/label_name'), wp.name || '');
+          setLabel(h.find('WZmjd/node_res/node_2/node_wp/label_pin'), wp.pinText || '');
+          setLabel(h.find('WZmjd/node_res/node_2/node_wp/lay_power/label_power'), showVal(wp.power || 0));
+          setSpriteSrc(h.find('WZmjd/node_res/node_2/node_wp/label_type'), 'ui', 'wx0' + (wp.type || 1));
+        }
+      } else if (type === 3) {
+        var i3 = E.jdType3Info(S);
+        setLabel(h.find('WZmjd/node_res/node_3/label_xw'), showVal(i3.xw));
+        setLabel(h.find('WZmjd/node_res/node_3/label_power'), showVal(i3.power));
+      } else if (type === 4) {
+        var i4 = E.jdType4Info(S); if (!i4.ok) return;
+        setRich(h.find('WZmjd/node_res/node_4/label_name'), itemStr(i4.ym.name, i4.ym.grade));
+        setRich(h.find('WZmjd/node_res/node_4/label_state'), itemStr(i4.stateName, i4.stateGrade));
+        setLabel(h.find('WZmjd/node_res/node_4/label_power'), showVal(i4.ym.power));
+        setLabel(h.find('WZmjd/node_res/node_4/label_rate1'), i4.rate1Text);
+        setLabel(h.find('WZmjd/node_res/node_4/label_rate2'), i4.rate2Text);
+      } else if (type === 5) {
+        var i5 = E.jdType5Info(S); if (!i5.ok) return;
+        setLabel(h.find('WZmjd/node_res/node_5/label_rate1'), i5.rate1Text);
+        setLabel(h.find('WZmjd/node_res/node_5/label_rate2'), i5.rate2Text);
+      }
+    }
+    h.on('WZmjd/btn_next', function () {
+      if (resShown) return;
+      if (idx < lines.length) idx++;
+      paint();
+    });
+    function confirmAct() {
+      E.jdConfirm(S); save();
+      removeLayer(h); refreshHall();
+    }
+    h.on('WZmjd/node_res/node_1/btn_confirm', function () { if (jn.type !== 1) return; confirmAct(); });
+    h.on('WZmjd/node_res/node_2/btn_confirm', function () { if (jn.type !== 2) return; confirmAct(); });
+    h.on('WZmjd/node_res/node_3/btn_confirm', function () { if (jn.type !== 3) return; confirmAct(); });
+    h.on('WZmjd/node_res/node_4/btn_js', function () {
+      if (jn.type !== 4) return;
+      var r = E.jdYmFight(S, false); if (!r.ok) return msg('提示', r.msg);
+      save(); winZmjdResult(r, 'kill'); refreshHall();
+    });
+    h.on('WZmjd/node_res/node_4/btn_tp', function () {
+      if (jn.type !== 4) return;
+      var r = E.jdYmFight(S, true); if (!r.ok) return msg('提示', r.msg);
+      save(); winZmjdEscape(r); refreshHall();
+    });
+    h.on('WZmjd/node_res/node_5/btn_pz', function () {
+      if (jn.type !== 5) return;
+      var r = E.jdZfFight(S, false); if (!r.ok) return msg('提示', r.msg);
+      save(); winZmjdResult(r, 'pz'); refreshHall();
+    });
+    h.on('WZmjd/node_res/node_5/btn_tp', function () {
+      if (jn.type !== 5) return;
+      var r = E.jdZfFight(S, true); if (!r.ok) return msg('提示', r.msg);
+      save(); winZmjdEscape(r); refreshHall();
+    });
+    paint();
+    return h;
+  }
+  function winZmjdResult(r, kind) {
+    var nm = kind === 'pz' ? 'WZmjd2' : 'WZmjd1';
+    var h = addLayer(nm);
+    setLabel(h.find(nm + '/label_title'), (kind === 'pz' ? '破阵' : '击杀妖魔') + (r.win ? '成功' : '失败'));
+    h.show(nm + '/node_res/node_suc', !!r.win);
+    h.show(nm + '/node_res/node_fail', !r.win);
+    if (r.win) {
+      setRich(h.find(nm + '/node_res/node_suc/label_name'), itemStr(r.name || '', r.grade || 1));
+      setLabel(h.find(nm + '/node_res/node_suc/lay_power/label_power'), showVal(r.power || 0));
+      if (r.converted) {
+        h.show(nm + '/node_res/node_suc/node_get', true);
+        setRich(h.find(nm + '/node_res/node_suc/node_get/label_name'), '已拥有相同神器转化为' + r.jade + '仙玉');
+      } else h.show(nm + '/node_res/node_suc/node_get', false);
+    } else {
+      setRich(h.find(nm + '/node_res/node_fail/label_res'), r.text || '');
+    }
+    h.on(nm + '/btn_exit', function () { closeZmjdLayers(); });
+    return h;
+  }
+  function winZmjdEscape(r) {
+    var h = addLayer('WSymk2');
+    setLabel(h.find('WSymk2/label_0'), r.label);
+    setRich(h.find('WSymk2/node_res/label_res'), r.text);
+    h.on('WSymk2/btn_over', function () { closeZmjdLayers(); });
+    return h;
+  }
+
   /* ---------------- 窗口注册表 ---------------- */
   var WINS = { WXinxi: winXinxi, WGongfa: winGongfa, WLingshou: function () { winBagList('ls'); }, WLingqi: function () { winBagList('lq'); }, WDanyao: winDanyao, WChuwj: winChuwj, WZongmen: winZongmen, WHurt: winHurt, WJiaowang: winJiaowang };
 
@@ -3263,6 +3394,35 @@
         }
         var yid0 = Object.keys(D.yih)[0];
         return winShenyuan5(Number(yid0), (D.yih[yid0] || {}).lh_power || 10, function () { });
+      }
+      if (kind === 'Zmjd' || kind === 'Zmjd2' || kind === 'Zmjd3' || kind === 'Zmjd4' || kind === 'Zmjd5') {
+        L.slice().forEach(function (x) { if (/^(WZmjd|WSymk2)/.test(x.name)) removeLayer(x); });
+        var zma = D.actions.filter(function (x) { return x.id === 932; })[0];
+        S.actInfo.totalDays = 30; S.actInfo.curAction = zma; S.actInfo.pending = null;
+        if (S.actInfo.actList.indexOf(932) < 0) S.actInfo.actList.push(932);
+        S.base.state = Math.max(S.base.state || 1, 13);
+        var zt = { Zmjd: 1, Zmjd2: 2, Zmjd3: 3, Zmjd4: 4, Zmjd5: 5 }[kind];
+        var zev = {};
+        if (zt === 2) zev.award = '11|1|1|1';
+        if (zt === 3) { zev.xw = 1000; zev.power = 100; }
+        if (zt === 4) {
+          var zey = null;
+          for (var zk in D.zmjdYm) { var zr = D.zmjdYm[zk]; for (var zi = 0; zi < zr.length; zi++) { if (S.base.state >= zr[zi].state1 && S.base.state <= zr[zi].state2) { zey = zr[zi]; break; } } if (zey) break; }
+          if (zey) zev.ym = { id: zey.id, name: zey.name, grade: zey.grade, power: zey.power1, state: zey.state3 };
+        }
+        if (zt === 5) zev.zf = { id: 1, name: '冰火阵', grade: 1, rate1: 60, rate2: 80 };
+        S.jdInfo = { state: 1, type: zt, days: 5, event: zev };
+        return winZmjd(zma);
+      }
+      if (kind === 'ZmjdWin' || kind === 'ZmjdLose' || kind === 'ZmjdEscape') {
+        L.slice().forEach(function (x) { if (/^(WZmjd|WSymk2)/.test(x.name)) removeLayer(x); });
+        var zsid = Number(Object.keys(D.shenq)[0]);
+        if (kind === 'ZmjdWin') {
+          var zup = D.shenqUp[zsid] || [];
+          return winZmjdResult({ ok: true, win: true, sqId: zsid, name: D.shenq[zsid].name, grade: D.shenq[zsid].grade, power: (zup[0] && zup[0].power) || 0, converted: false, jade: 0 }, 'kill');
+        }
+        if (kind === 'ZmjdLose') return winZmjdResult({ ok: true, win: false, text: '击杀失败，妖魔不再追击，你毫发无伤！' }, 'kill');
+        return winZmjdEscape({ ok: true, kind: 'escape', win: true, label: '逃跑成功', text: '逃跑成功，你毫发无伤' });
       }
       if (kind === 'Tufa') {
         if (!S.role.list.length) E.initNewRole(S, 1, 1, S.zm.zmid);

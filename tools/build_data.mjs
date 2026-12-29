@@ -163,6 +163,16 @@ for (const k in D.symkXm) D.symkXm[k] = D.symkXm[k].map((r) => ({ id: r.id, mk_i
 D.yihPool = {};
 rows('yih').forEach((r) => { const k = r.kind + '_' + r.pin; (D.yihPool[k] = D.yihPool[k] || []).push(r.id); });
 
+// 宗门禁地：xxrs_zmjd（事件类型）；bh/lgbd/ym/zf 按 state1_state2 分组；ymjl 按 ym_id；pz 按 zf_id；shenq 按 grade 分组
+D.zmjd = rows('zmjd').map((r) => ({ id: r.id, type: r.type, rate1: r.rate1, rate2: r.rate2 }));
+D.zmjdBh = groupBy(rows('zmjd_bh'), (r) => r.state1 + '_' + r.state2);
+D.zmjdLgbd = groupBy(rows('zmjd_lgbd'), (r) => r.state1 + '_' + r.state2);
+D.zmjdYm = groupBy(rows('zmjd_ym'), (r) => r.state1 + '_' + r.state2);
+D.zmjdYmL = Object.fromEntries(rows('zmjd_ymjl').map((r) => [r.ym_id, r]));
+D.zmjdZf = groupBy(rows('zmjd_zf'), (r) => r.state1 + '_' + r.state2);
+D.zmjdPz = groupBy(rows('zmjd_pz'), (r) => r.zf_id);
+D.shenqGrade = groupBy(rows('shenq'), (r) => r.grade);
+
 const js = '// 自动生成: node tools/build_data.mjs (数据来源 tools/source/tables.json)\nwindow.GAME_DATA = ' + JSON.stringify(D) + ';\n';
 writeFileSync(join(here, '../data.js'), js);
 console.log('data.js bytes:', js.length, 'tables:', Object.keys(D).length);
