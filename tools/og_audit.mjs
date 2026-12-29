@@ -422,6 +422,22 @@ try {
   await openAudit('ZongmenchanyeLose'); await audit('101-zongmenchanye-lose'); await shot('101-zongmenchanye-lose');
   await click('btn_confirm'); await sleep(280); await audit('102-zongmenchanye-after'); await shot('102-zongmenchanye-after');
 
+  // ===== 深渊魔窟 =====
+  await openAudit('Shenyuan1'); await audit('103-shenyuan1'); await shot('103-shenyuan1');
+  const syJr = await ev("(function(){ var h=window.__og.layers().slice(-1)[0]; var els=h.root.querySelectorAll('[data-path$=\"/btn_jr\"]'); for (var i=0;i<els.length;i++){ var e=els[i]; if (e.offsetParent!==null){ e.click(); return 'ok'; } } return 'none'; })()");
+  if (syJr !== 'ok') console.log('WARN: shenyuan no enter button:', syJr);
+  await sleep(280); await audit('104-shenyuan'); await shot('104-shenyuan');
+  await openAudit('ShenyuanKillWin'); await audit('105-shenyuan-kill-win'); await shot('105-shenyuan-kill-win');
+  await click('btn_sf'); await sleep(280); await audit('105b-shenyuan-after-sf'); await shot('105b-shenyuan-after-sf');
+  await openAudit('ShenyuanKillLose'); await audit('106-shenyuan-kill-lose'); await shot('106-shenyuan-kill-lose');
+  await click('btn_confirm'); await sleep(280); await audit('106b-shenyuan-after-lose'); await shot('106b-shenyuan-after-lose');
+  await openAudit('ShenyuanEscape'); await audit('107-shenyuan-escape'); await shot('107-shenyuan-escape');
+  await click('btn_over'); await sleep(280); await audit('107b-shenyuan-after-escape'); await shot('107b-shenyuan-after-escape');
+  await openAudit('ShenyuanYh'); await audit('108-shenyuan-yh'); await shot('108-shenyuan-yh');
+  await click('btn_exit'); await sleep(220);
+  await openAudit('ShenyuanLh'); await audit('109-shenyuan-lh'); await shot('109-shenyuan-lh');
+  await click('btn_confirm'); await sleep(240); await audit('109b-shenyuan-after-lh'); await shot('109b-shenyuan-after-lh');
+
   // 输出报告
   let total = 0;
   for (const tag in report) {

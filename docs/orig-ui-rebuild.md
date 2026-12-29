@@ -220,3 +220,11 @@ node tools/prefab_list.mjs WGongfa                        # 只列带文字/按�
 - 引擎：`S.cyInfo` 存当前事件（`id / rate / day`，月初清理）；`cyBegin(S)` 按 `base.zhiwei` 取组随机一行并算成功率 `min(1, floor(100 × 战力 / (境界标准战力 × multiple)) / 100)`；`cyFight(S)` 以 `Math.random() < 成功率 + luckyRate(S, 4)` 判胜，胜则 `data = [ylRewardInfo(award), rnd(salary1, salary2)]`；`cySettle(S, win, data)` 写日志 key 16、成功加 `base.devote` 与 `base.cysalary`、`endAct(3)`（扣 3 天、only_m 移除行动 929）；`cySkip(S)` 无视：0 天，移除行动 929。
 - 界面：`WZongmenchanye` 主窗（事件、劳作按钮、成功率、无视/劳作，无退出按钮）；`WZongmenchanye1` 结果弹窗（成功：宗门贡献 +N、月俸 +M，「奖励x3」在无广告条件下直接执行原版回调（数据 ×3）后结算，或「确定」；失败：请提升战力增加成功率，仅「确定」）。`dialogLine` 增加 key 16。
 - 自检：143 状态 0 违规 0 JS 异常（99 主窗 / 99b 无视 / 100 成功 / 100b 奖励x3 / 101 失败 / 102 回大厅）。
+
+
+## 19. 第十五轮：深渊魔窟（WSymk1 / WSymk / WSymk2 / WSymk3 / WSymk4 / WSymk5）
+
+- 数据：`xxrs_symk`（27 行按 `min_state` 分组）与 `xxrs_symk_xm`（81 行按 `mk_id` 分组，每魔窟 3 个邪魔，奖励 `16|kind|pin|count` 异火）；`D.yihPool` 按 `kind+'_'+pin` 分组异火 id 池。
+- 引擎：`mkInfo`（月初 `rollActions` 重置）；`mkSetData` 对齐原版 `setMkData`；`mkEnter` 进入即扣魔窟 `days` 并设 `curAction=931`；`mkCur` 计算成功率（击杀 `floor(power/opp*100)`，逃跑 `×2`，≤100）；`mkKill/mkEscape` 结算（异火奖励、50% 重伤、`setHurtInfo(2)`）；`mkShoufu` 收服异火（`S.yh.list` 上限 `stInfo.yih_num`，超限转 `WSymk4` 炼化已有异火）；`mkLihuaNew` 击杀所得直接炼化；`mkYhInfo/mkLihuaOwn` 异火列表/炼化已有（`redYh` 语义：移出列表并战力量加 `lh_power`）；`mkFinish` 重置并 `endAct(0)` 移除 931。`ylRewardInfo` 新增 case 16（异火池）。
+- 界面：`WSymk1`（6 卡列表）→ `WSymk`（发现/自己/成功率1/成功率2/逃跑/击杀）→ `WSymk3` 击杀结果（成功：异火名/品阶/战力/收服/炼化；失败：随机文案+重伤）或 `WSymk2` 逃跑结果 → `WSymk4` 异火满时炼化选择 → `WSymk5` 炼化确认。数据路径前缀以层名为准（WSymk1/... 等）。
+- 踩坑：`WSymk` 无 `btn_exit` 节点（`callWindow('WSymk/btn_exit')` 由代码触发：`initMkInfo + endAct(0)`）；`WSymk4` 列表容器在 `node_scr/New ScrollView/view/content`；`WSymk3` 的 `node_res/node_suc|node_fail` 默认隐藏需按结果显隐。

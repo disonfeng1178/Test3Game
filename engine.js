@@ -59,6 +59,7 @@
       slInfo: { start: 0, cur: 0, max: 0, rwd: [[], [], [], [], [], []], curId: 0, state: 0, maxlv: 0 },
       cbgInfo: { rwd: [], count: -1, isVideo: false },
       cyInfo: null,
+      mkInfo: null,
       gf: { list: [], first: false, power: 0 },
       ls: { list: [], power: 0, point: 0, add: 0 },
       lq: { list: [], power: 0 },
@@ -198,6 +199,7 @@
     S.slInfo = slResetMonth(S); // 原版：新月份重置宗门试炼（initSlInfo，保留 maxlv）
     S.cbgInfo = { rwd: [], count: -1, isVideo: false }; // 原版：新月份重置藏宝阁（cbgInfo.count = -1）
     S.cyInfo = null;
+    S.mkInfo = mkBlank();
     var picked = [], locked = null;
     for (var l = 0; l <= b.zmlv; l++) {
       var rows = D.actions.filter(function (a) { return a.zm_level === l; });
@@ -793,7 +795,7 @@
 
   /* ---------------- 行动入口 ---------------- */
   var UNSUPPORTED = {
-    16: '深渊魔窟', 17: '宗门禁地'
+17: '宗门禁地'
   };
 
   function startAction(S, actionId, opts) {
@@ -1774,6 +1776,7 @@
       case 12: { var lp = D.lingcPool[a[1] + '_' + a[2]] || []; return lp.length ? [U.pick(lp), a[3]] : null; }
       case 13: { var zp = D.zhucPool[a[1] + '_' + a[2]] || []; return zp.length ? [U.pick(zp), a[3]] : null; }
       case 14: { var q = [], j; for (j = 0; j < a[3]; j++) { var qp2 = D.lingqPool[a[1] + '_' + a[2]] || []; if (qp2.length) q.push(U.pick(qp2)); } return q; }
+      case 16: { var yy = [], z; for (z = 0; z < a[3]; z++) { var yp = D.yihPool[a[1] + '_' + a[2]] || []; if (yp.length) yy.push(U.pick(yp)); } return yy; }
     }
     return null;
   }
@@ -2346,6 +2349,128 @@
     return { ok: true };
   }
 
+  /* ---------------- 深渊魔窟（WSymk1 列表 / WSymk 战斗 / WSymk2 逃跑 / WSymk3 击杀 / WSymk4 异火 / WSymk5 炼化；xxrs_symk + xxrs_symk_xm） ---------------- */
+  function mkBlank() { return { mkList: [], state: 0, event: [], idx: 0, xm: null, curDay: 0, rate1: 0, rate2: 0, award: 0 }; }
+  function mkEnsure(S) {
+    if (!S.mkInfo || typeof S.mkInfo.state !== 'number') S.mkInfo = mkBlank();
+    var m = S.mkInfo;
+    if (!Array.isArray(m.mkList)) m.mkList = [];
+    if (!Array.isArray(m.event)) m.event = [];
+    if (m.xm === undefined) m.xm = null;
+    if (m.award === undefined) m.award = 0;
+    ['idx', 'curDay', 'rate1', 'rate2'].forEach(function (k) { if (typeof m[k] !== 'number') m[k] = 0; });
+    return m;
+  }
+  function mkAction() { return D.actions.filter(function (x) { return x.form === 16; })[0] || null; }
+  function mkAll() { var out = []; for (var k in D.symk) out = out.concat(D.symk[k]); return out; }
+  function mkRow(id) { var all = mkAll(); for (var i = 0; i < all.length; i++) if (all[i].id === id) return all[i]; return null; }
+  function mkSetData(S) { // 原版 WSymk1.setMkData：同秘境 setMjData
+    var m = mkEnsure(S); if (m.mkList.length) return m.mkList;
+    var st = S.base.state || 1, cand = [];
+    for (var k in D.symk) { if (Number(k) <= st) { var a = D.symk[k]; for (var i = 0; i < a.length; i++) cand.push(a[i].id); } }
+    var t = cand.length ? U.pick(cand) : 1;
+    var e = [];
+    mkAll().forEach(function (r) { if (r.id !== t && 100 * Math.random() < r.rate) e.push(r.id); });
+    var w = Math.min(5, e.length); e = U.shuffle(e).slice(0, w);
+    m.mkList = [{ id: t, state: 0 }].concat(e.map(function (id) { return { id: id, state: 0 }; }));
+    return m.mkList;
+  }
+  function mkListInfo(S) {
+    var m = mkEnsure(S); mkSetData(S);
+    var out = [];
+    m.mkList.forEach(function (slot, idx) {
+      var row = mkRow(slot.id); if (!row) return;
+      var i = slot.state;
+      if (i === 0 && ((S.base.state || 1) < row.min_state || (S.actInfo.totalDays || 0) < row.days)) i = 2;
+      out.push({ idx: idx, id: slot.id, row: row, state: slot.state, disp: i, canEnter: i === 0 });
+    });
+    return out;
+  }
+  function mkCur(S) { // 原版 WSymk.init：成败率 = 战力/敌战力*100（逃跑 ×2），上限 100
+    var m = mkEnsure(S); if (!m.xm) return { ok: false, msg: '没有进行中的魔窟战斗' };
+    var e = m.xm, myP = power(S), opp = Math.max(1, e.power || 1);
+    var r1 = Math.floor(myP / opp * 100); if (r1 > 100) r1 = 100;
+    var r2 = Math.floor(myP / opp * 100 * 2); if (r2 > 100) r2 = 100;
+    m.rate1 = r1; m.rate2 = r2;
+    var st = D.states[Math.max(1, Math.min(D.states.length, e.state || 1)) - 1] || D.states[0];
+    return { ok: true, xm: e, stateName: st.name, stateGrade: st.grade, stateRich: itemStrCls(st.name, st.grade), myPower: myP, rate1: r1, rate2: r2, rate1Text: '成功率 ' + r1 + '%', rate2Text: '成功率 ' + r2 + '%' };
+  }
+  function mkEnter(S, idx) { // 原版 WSymk1 btn_jr：扣 days 天 + 随机生成敌人 xm
+    var m = mkEnsure(S); mkSetData(S);
+    var slot = m.mkList[idx]; if (!slot) return { ok: false, msg: '没有该魔窟' };
+    var row = mkRow(slot.id); if (!row) return { ok: false, msg: '魔窟数据缺失' };
+    if (slot.state !== 0) return { ok: false, msg: '该魔窟已探索过' };
+    if ((S.base.state || 1) < row.min_state) return { ok: false, msg: '境界不足，无法进入' };
+    if ((S.actInfo.totalDays || 0) < row.days) return { ok: false, msg: '本月剩余行动天数不足' };
+    var pool = D.symkXm[slot.id] || []; if (!pool.length) return { ok: false, msg: '魔窟数据缺失' };
+    var t = U.pick(pool);
+    var awStr = Math.random() < 0.5 ? t.award1 : t.award2;
+    m.state = 1; m.idx = idx; slot.state = 1;
+    m.xm = { id: t.id, mk_id: t.mk_id, name: t.name, grade: t.grade, state: U.rnd(t.state1, t.state2), power: U.rnd(t.power1, t.power2), award: String(awStr).split('|').map(Number), des: t.des };
+    m.curDay = row.days; m.award = 0;
+    S.actInfo.totalDays -= row.days;
+    var a = mkAction(); if (a && S.actInfo.actList.indexOf(a.id) >= 0) S.actInfo.curAction = a;
+    return mkCur(S);
+  }
+  function mkKill(S) { // 原版 WSymk dealRes(1) → WSymk3
+    var c = mkCur(S); if (!c.ok) return c;
+    var m = mkEnsure(S), win = 100 * Math.random() < m.rate1;
+    if (win) {
+      var v = ylRewardInfo(S, m.xm.award);
+      var id = v && v.length ? v[0] : 0;
+      m.award = id;
+      var y = id ? D.yih[id] : null, st = stRow(S) || {};
+      return { ok: true, win: true, award: id, yh: y || null, count: S.yh.list.length, max: st.yih_num || 0, pinText: y ? (KIND_TXT[y.kind - 1] + '级' + PIN_TXT[y.pin - 1]) : '' };
+    }
+    var hurt = Math.random() < 0.5;
+    if (hurt) bfHurtSelf(S, 2);
+    return { ok: true, win: false, hurt: hurt, text: hurt ? '击杀失败，你身受<color=#f53838>重伤</color>' : '击杀失败，邪魔不再追击，你毫发无伤！' };
+  }
+  function mkEscape(S) { // 原版 WSymk dealRes(2) → WSymk2
+    var c = mkCur(S); if (!c.ok) return c;
+    var m = mkEnsure(S), win = 100 * Math.random() < m.rate2;
+    if (!win) bfHurtSelf(S, 2);
+    return { ok: true, win: win, text: win ? '逃跑成功，你毫发无伤' : '逃跑失败，身受<color=#f53838>重伤</color>', label: win ? '逃跑成功' : '逃跑失败' };
+  }
+  function mkShoufu(S) { // 原版 WSymk3 btn_sf：未满 → 收服异火入包；已满 → 走异火列表炼化
+    var m = mkEnsure(S), id = m.award, y = id ? D.yih[id] : null;
+    if (!y) return { ok: false, msg: '没有可收服的异火' };
+    var st = stRow(S) || {}, max = st.yih_num || 0;
+    if (S.yh.list.length < max) {
+      S.yh.list.push(id); recalc(S);
+      return { ok: true, full: false, id: id, yh: y, count: S.yh.list.length, max: max };
+    }
+    return { ok: true, full: true, id: id, yh: y, count: S.yh.list.length, max: max };
+  }
+  function mkLihuaNew(S) { // 原版 WSymk3 btn_lh：未入包的异火直接炼化为战力
+    var m = mkEnsure(S), id = m.award, y = id ? D.yih[id] : null;
+    if (!y) return { ok: false, msg: '没有可炼化的异火' };
+    S.base.power += (y.lh_power || 0); recalc(S);
+    return { ok: true, id: id, power: y.lh_power || 0, name: y.name };
+  }
+  function mkYhInfo(S) { // 原版 WSymk4.init
+    var st = stRow(S) || {};
+    var list = S.yh.list.map(function (id) { var y = D.yih[id]; if (!y) return null; return { id: id, name: y.name, grade: y.grade, kind: y.kind, pin: y.pin, power: y.power, lh_power: y.lh_power, pinText: KIND_TXT[y.kind - 1] + '级' + PIN_TXT[y.pin - 1] }; }).filter(Boolean);
+    var max = st.yih_num || 0, rich = itemStrCls(st.name || '', st.grade || 1);
+    return { ok: true, list: list, count: list.length, max: max, stateRich: rich, desc: rich + '境界最多可拥有 ' + list.length + '/' + max + '异火' };
+  }
+  function mkLihuaOwn(S, id) { // 原版 WChuwj.redYh：移除已有异火并加战力
+    var y = D.yih[id]; if (!y) return { ok: false, msg: '异火数据缺失' };
+    var i = S.yh.list.indexOf(id); if (i < 0) i = S.yh.list.indexOf(Number(id));
+    if (i < 0) return { ok: false, msg: '未拥有该异火' };
+    S.yh.list.splice(i, 1);
+    S.base.power += (y.lh_power || 0); recalc(S);
+    return { ok: true, id: id, power: y.lh_power || 0, name: y.name, count: S.yh.list.length };
+  }
+  function mkFinish(S) { // 原版 WSymk.btn_exit：initMkInfo + endAct(0)
+    mkEnsure(S);
+    var a = mkAction();
+    S.mkInfo = mkBlank();
+    if (a && S.actInfo.actList.indexOf(a.id) >= 0) S.actInfo.curAction = a;
+    endAct(S, 0);
+    return { ok: true };
+  }
+
   /* ---------------- 玩家公开快照（在线排行榜/擂台/拜访等公共数据的最小集合；格式见 docs/snapshot-format.md） ---------------- */
   function publicSnapshot(S, extra) {
     extra = extra || {};
@@ -2399,6 +2524,7 @@
     mjEnsure: mjEnsure, mjSetData: mjSetData, mjListInfo: mjListInfo, mjEnter: mjEnter, mjEventType: mjEventType, mjPozInfo: mjPozInfo, mjPozRes: mjPozRes, mjBoxRes: mjBoxRes, mjPkInfo: mjPkInfo, mjPkRes: mjPkRes, mjEndEvent: mjEndEvent, mjFinish: mjFinish, mjCur: mjCur, mjRow: mjRow,
     slEnsure: slEnsure, slResetMonth: slResetMonth, slRate: slRate, slRankInfo: slRankInfo, slBegin: slBegin, slStage: slStage, slNext: slNext, slGrant: slGrant, slEnd: slEnd, slRewardText: slRewardText,
     cbgEnsure: cbgEnsure, cbgPos: cbgPos, cbgConfirm: cbgConfirm, cbgDraw: cbgDraw, cbgVideo: cbgVideo, cbgEnd: cbgEnd, cbgAction: cbgAction,
+    mkEnsure: mkEnsure, mkSetData: mkSetData, mkListInfo: mkListInfo, mkEnter: mkEnter, mkCur: mkCur, mkKill: mkKill, mkEscape: mkEscape, mkShoufu: mkShoufu, mkLihuaNew: mkLihuaNew, mkYhInfo: mkYhInfo, mkLihuaOwn: mkLihuaOwn, mkFinish: mkFinish, mkAction: mkAction,
     cyAction: cyAction, cyBegin: cyBegin, cyCur: cyCur, cyFight: cyFight, cySettle: cySettle, cySkip: cySkip, cyRow: cyRow,
     applyTufaChoice: applyTufaChoice, eventContent: eventContent, publicSnapshot: publicSnapshot,
     addGong: addGong, addLs: addLs, addLq: addLq, addCl: addCl, addDy: addDy,

@@ -155,6 +155,14 @@ for (const k in D.cangbg) D.cangbg[k] = D.cangbg[k].map((r) => ({ id: r.id, zm_l
 D.zmcy = groupBy(rows('zmcy'), (r) => r.shenfen_lv);
 for (const k in D.zmcy) D.zmcy[k] = D.zmcy[k].map((r) => ({ id: r.id, shenfen_lv: r.shenfen_lv, event: r.event, labor: r.labor, multiple: r.multiple, award: r.award, salary1: r.salary1, salary2: r.salary2 }));
 
+// 深渊魔窟：xxrs_symk 按 min_state 分组；xxrs_symk_xm 按 mk_id 分组；异火池按 kind_pin 分组
+D.symk = groupBy(rows('symk'), (r) => r.min_state);
+for (const k in D.symk) D.symk[k] = D.symk[k].map((r) => ({ id: r.id, name: r.name, grade: r.grade, min_state: r.min_state, days: r.days, rate: r.rate }));
+D.symkXm = groupBy(rows('symk_xm'), (r) => r.mk_id);
+for (const k in D.symkXm) D.symkXm[k] = D.symkXm[k].map((r) => ({ id: r.id, mk_id: r.mk_id, name: r.name, grade: r.grade, power1: r.power1, power2: r.power2, state1: r.state1, state2: r.state2, des: r.des, award1: r.award1, award2: r.award2 }));
+D.yihPool = {};
+rows('yih').forEach((r) => { const k = r.kind + '_' + r.pin; (D.yihPool[k] = D.yihPool[k] || []).push(r.id); });
+
 const js = '// 自动生成: node tools/build_data.mjs (数据来源 tools/source/tables.json)\nwindow.GAME_DATA = ' + JSON.stringify(D) + ';\n';
 writeFileSync(join(here, '../data.js'), js);
 console.log('data.js bytes:', js.length, 'tables:', Object.keys(D).length);

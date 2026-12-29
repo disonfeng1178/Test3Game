@@ -941,4 +941,66 @@ console.log(`24个月模拟: 境界=${D.states[S5.base.state - 1].name} 战力=$
   console.log('宗门产业 OK：成功率 ' + info.rateText + '；贡献+' + st.devote + ' 月俸+' + st.salary + '；失败/无视/重置正常');
 }
 
+// ===== 深渊魔窟：列表 / 进入 / 击杀 / 收服 / 炼化 / 逃跑 / 完成 =====
+{
+  const SM = E.newState(); E.confirmCandidate(SM, E.rollCandidates(SM)[0], { linggen: 1101, modOn: false });
+  SM.base.state = 13; SM.base.zhiwei = 1; SM.actInfo.totalDays = 30; SM.actInfo.actList = [931]; SM.actInfo.curAction = null;
+  E.mkEnsure(SM); E.mkSetData(SM);
+  assert.ok(SM.mkInfo.mkList.length >= 1 && SM.mkInfo.mkList.length <= 6, '魔窟列表 1~6 个');
+  const minfo = E.mkListInfo(SM);
+  assert.ok(minfo.length === SM.mkInfo.mkList.length && minfo.some((x) => x.canEnter), '至少 1 个魔窟可进入');
+  assert.ok(minfo[0].row.min_state <= SM.base.state, '首个魔窟境界不高于玩家');
+  const pe = minfo.filter((x) => x.canEnter)[0];
+  const er = withRandom(0, () => E.mkEnter(SM, pe.idx));
+  assert.ok(er.ok && SM.mkInfo.state === 1 && SM.actInfo.totalDays === 30 - pe.row.days, '进入魔窟扣对应天数');
+  assert.ok(SM.mkInfo.xm && SM.mkInfo.xm.award[0] === 16, 'xm 异火奖励类型 16');
+  assert.equal(SM.actInfo.curAction.id, 931, '进入魔窟 curAction=931');
+  assert.equal(E.mkEnter(SM, pe.idx).ok, false, '同一魔窟不能重复进入');
+  const cur = E.mkCur(SM);
+  assert.ok(cur.ok && cur.rate1 >= 0 && cur.rate1 <= 100 && cur.rate2 >= cur.rate1 && cur.rate2 <= 100, '成功率范围');
+  assert.ok(cur.rate1Text.indexOf('成功率 ') === 0 && cur.rate1Text.slice(-1) === '%', 'rate1 文案');
+  const kr = withRandom(0, () => E.mkKill(SM));
+  assert.ok(kr.ok && kr.win === true && kr.award > 0 && kr.yh && kr.yh.name, '击杀成功获得异火');
+  assert.ok(kr.pinText.indexOf('级') >= 0, '异火品阶文案');
+  assert.equal(kr.count, 0, '收服前拥有 0 个异火');
+  const sfr = E.mkShoufu(SM);
+  assert.ok(sfr.ok && sfr.full === false && SM.yh.list.length === 1, '收服异火入包');
+  assert.ok(Math.abs(SM.yh.power - (D.yih[kr.award].power || 0)) < 1e-6, '收服后异火战力重算');
+  const pw0 = SM.base.power, lh0 = (D.yih[kr.award] || {}).lh_power || 0;
+  const lr = E.mkLihuaNew(SM);
+  assert.ok(lr.ok && SM.base.power === pw0 + lh0, '炼化新异火加战力');
+  const yids = Object.keys(D.yih).map(Number);
+  SM.yh.list = yids.slice(0, 5); E.recalc(SM);
+  const sf2 = E.mkShoufu(SM);
+  assert.ok(sf2.ok && sf2.full === true && SM.yh.list.length === 5, '异火已满时收服转炼化');
+  const yi = E.mkYhInfo(SM);
+  assert.ok(yi.ok && yi.list.length === 5 && yi.desc.indexOf('境界最多可拥有 5/' + yi.max + '异火') >= 0, '异火列表与上限描述');
+  const rid = yi.list[0].id, rlh = yi.list[0].lh_power || 0, pw1 = SM.base.power;
+  const lo = E.mkLihuaOwn(SM, rid);
+  assert.ok(lo.ok && SM.yh.list.length === 4 && SM.base.power === pw1 + rlh, '炼化已有异火：移除+加战力');
+  SM.mkInfo.xm.power = 1;
+  const ew = withRandom(0, () => E.mkEscape(SM));
+  assert.ok(ew.ok && ew.win === true && ew.label === '逃跑成功' && ew.text.indexOf('毫发无伤') >= 0, '逃跑成功');
+  SM.mkInfo.xm.power = 99999999;
+  SM.hurtInfo.state = 0;
+  const el = withRandom(0.5, () => E.mkEscape(SM));
+  assert.ok(el.ok && el.win === false && el.label === '逃跑失败' && el.text.indexOf('重伤') >= 0 && SM.hurtInfo.state === 2, '逃跑失败重伤');
+  SM.hurtInfo.state = 0;
+  const kl1 = withRandom(0.5, () => E.mkKill(SM));
+  assert.ok(kl1.ok && kl1.win === false && kl1.text.indexOf('毫发无伤') >= 0, '击杀失败无伤文案');
+  SM.hurtInfo.state = 0;
+  const kl2 = withRandom(0.3, () => E.mkKill(SM));
+  assert.ok(kl2.ok && kl2.win === false && kl2.text.indexOf('重伤') >= 0 && SM.hurtInfo.state === 2, '击杀失败重伤');
+  SM.actInfo.totalDays = 20; SM.actInfo.actList = [931];
+  const fr = E.mkFinish(SM);
+  assert.ok(fr.ok && SM.mkInfo.state === 0 && SM.mkInfo.mkList.length === 0 && SM.actInfo.totalDays === 20 && !SM.actInfo.actList.includes(931) && SM.actInfo.curAction === null, '完成魔窟：重置+移除 931+不额外扣天');
+  SM.mkInfo.state = 1; E.rollActions(SM);
+  assert.ok(SM.mkInfo.state === 0 && SM.mkInfo.mkList.length === 0, '新月份重置 mkInfo');
+  const SP = E.newState(); E.confirmCandidate(SP, E.rollCandidates(SP)[0], { linggen: 1101, modOn: false });
+  let has931 = false;
+  for (let m = 0; m < 130; m++) { SP.base.gameTime++; E.rollActions(SP); if (SP.actInfo.actList.includes(931)) { has931 = true; break; } }
+  assert.ok(has931, '行动池在解锁后可出现 931 深渊魔窟');
+  console.log('深渊魔窟 OK：击杀/收服/炼化/逃跑/完成与重置正常');
+}
+
 console.log('\n全部引擎自检通过 ✔');

@@ -446,6 +446,7 @@
     if (a.form === 10) return startZongmensl(a);
     if (a.form === 13) return startCangbaoge(a);
     if (a.form === 14) return startZongmenchanye(a);
+    if (a.form === 16) return startShenyuan(a);
     if (a.form === 7 && S.pmhInfo && S.pmhInfo.state === 1) return startPaimaihang(a);
     if (E.UNSUPPORTED[a.form]) return msg('未复刻', '「' + E.UNSUPPORTED[a.form] + '」在原版依赖 NPC / 独立子系统，本次复刻未包含（点击不消耗天数）。');
     if (a.form === 5) return winLiandf1(a);
@@ -2850,6 +2851,154 @@
     return h;
   }
 
+  /* ================= 深渊魔窟：WSymk1（列表）/ WSymk（战斗）/ WSymk2（逃跑结果）/ WSymk3（击杀结果）/ WSymk4（异火）/ WSymk5（炼化确认） ================= */
+  function startShenyuan(a) {
+    E.mkEnsure(S);
+    var h = S.mkInfo.state === 0 ? winShenyuan1(a) : winShenyuan(a);
+    refreshHall();
+    return h;
+  }
+  function finishShenyuan() {
+    E.mkFinish(S); save();
+    L.slice().forEach(function (x) { if (/^WSymk/.test(x.name)) removeLayer(x); });
+    refreshHall();
+  }
+  function winShenyuan1(a) {
+    var h = addLayer('WSymk1');
+    E.mkEnsure(S);
+    var content = h.find('WSymk1/node_rh/scr/view/content'); content.dataset.manual = '1';
+    content.style.left = '0px'; content.style.top = '0px'; content.style.width = '610px';
+    var view = h.find('WSymk1/node_rh/scr/view'); view.style.overflowY = 'auto'; view.style.overflowX = 'hidden';
+    var cards = Array.prototype.filter.call(content.children, function (c) { return c.classList && c.classList.contains('og-node'); });
+    var cw = (cards[0] && parseFloat(cards[0].style.width)) || 198, chh = (cards[0] && parseFloat(cards[0].style.height)) || 308;
+    var gap = 8, colW = cw + gap, rowH = chh + gap;
+    function render() {
+      var list = E.mkListInfo(S);
+      cards.forEach(function (card, i) {
+        var info = list[i];
+        if (!info) { card.style.display = 'none'; return; }
+        card.style.display = ''; card.style.position = 'absolute'; card.style.left = ((i % 3) * colW) + 'px'; card.style.top = (Math.floor(i / 3) * rowH) + 'px'; card.style.bottom = 'auto';
+        setRich(qp(card, 'node_gf/label_name'), itemStr(info.row.name, info.row.grade));
+        setRich(qp(card, 'node_gf/label_des'), itemStr((D.states[info.row.min_state - 1] || D.states[0]).name, info.row.grade) + '及以上境界可进入');
+        setLabel(qp(card, 'node_gf/label_day'), '进入耗时' + info.row.days + '天');
+        var lab = qp(card, 'btn_jr/label_jr') || qp(card, 'label_jr');
+        if (lab) setLabel(lab, info.disp === 1 ? '已探索' : '进入');
+        var b = qp(card, 'btn_jr');
+        if (b) {
+          b.style.opacity = info.canEnter ? 1 : 0.45; b.style.pointerEvents = info.canEnter ? 'auto' : 'none'; b.style.cursor = info.canEnter ? 'pointer' : 'default';
+          b.onclick = function () {
+            if (!info.canEnter) return;
+            var r = E.mkEnter(S, info.idx); if (!r.ok) return msg('提示', r.msg);
+            save(); removeLayer(h); winShenyuan(a); refreshHall();
+          };
+        }
+      });
+      content.style.height = Math.max(632, Math.ceil(Math.min(list.length, 6) / 3) * rowH) + 'px';
+      relayout(h);
+    }
+    h.on('WSymk1/btn_exit', function () { removeLayer(h); refreshHall(); });
+    render();
+    return h;
+  }
+  function winShenyuan(a) {
+    var h = addLayer('WSymk');
+    var c = E.mkCur(S); if (!c.ok) { removeLayer(h); return msg('提示', c.msg); }
+    var xm = c.xm;
+    setLabel(h.find('WSymk/node_role/1/label_name/label_name'), xm.name);
+    setRich(h.find('WSymk/node_role/1/label_state/label_state'), itemStr(c.stateName, c.stateGrade));
+    setLabel(h.find('WSymk/node_role/1/label_power/label_power'), showVal(xm.power));
+    setRich(h.find('WSymk/node_role/1/label_des/label_des'), esc(xm.des));
+    var mySt = D.states[(S.base.state || 1) - 1] || D.states[0];
+    setRich(h.find('WSymk/node_role/2/label_state/label_state'), itemStr(mySt.name, mySt.grade));
+    setLabel(h.find('WSymk/node_role/2/label_power/label_power'), showVal(c.myPower));
+    setLabel(h.find('WSymk/node_res/label_rate1'), c.rate1Text);
+    setLabel(h.find('WSymk/node_res/label_rate2'), c.rate2Text);
+    h.on('WSymk/node_res/btn_js', function () {
+      var r = E.mkKill(S); if (!r.ok) return msg('提示', r.msg);
+      save(); removeLayer(h); winShenyuan3(a, r); refreshHall();
+    });
+    h.on('WSymk/node_res/btn_tp', function () {
+      var r = E.mkEscape(S); if (!r.ok) return msg('提示', r.msg);
+      save(); removeLayer(h); winShenyuan2(a, r); refreshHall();
+    });
+    return h;
+  }
+  function winShenyuan2(a, r) {
+    var h = addLayer('WSymk2');
+    setLabel(h.find('WSymk2/label_0'), r.label);
+    setRich(h.find('WSymk2/node_res/label_res'), r.text);
+    h.on('WSymk2/btn_over', function () { finishShenyuan(); });
+    return h;
+  }
+  function winShenyuan3(a, r) {
+    var h = addLayer('WSymk3');
+    setLabel(h.find('WSymk3/label_title'), '击杀邪魔' + (r.win ? '成功' : '失败'));
+    h.show('WSymk3/node_res/node_suc', r.win);
+    h.show('WSymk3/node_res/node_fail', !r.win);
+    if (r.win) {
+      var y = r.yh || {};
+      setRich(h.find('WSymk3/node_res/node_suc/label_name'), itemStr(y.name || '', y.grade || 1));
+      setLabel(h.find('WSymk3/node_res/node_suc/label_pin'), r.pinText || '');
+      setLabel(h.find('WSymk3/node_res/node_suc/lay_power/label_power'), showVal(y.power || 0));
+      setLabel(h.find('WSymk3/node_res/node_suc/label_power2'), '战力 +' + showVal(y.lh_power || 0));
+      var updateCur = function () {
+        var st = D.states[(S.base.state || 1) - 1] || D.states[0];
+        setLabel(h.find('WSymk3/node_res/node_suc/label_cur'), '当前拥有 ' + S.yh.list.length + '/' + (st.yih_num || 0) + '异火');
+      };
+      updateCur();
+      h.on('WSymk3/node_res/node_suc/btn_sf', function () {
+        var sr = E.mkShoufu(S); if (!sr.ok) return msg('提示', sr.msg);
+        if (!sr.full) { save(); updateCur(); finishShenyuan(); }
+        else { winShenyuan4(updateCur); }
+      });
+      h.on('WSymk3/node_res/node_suc/btn_lh', function () {
+        winShenyuan5(r.award, y.lh_power || 0, function () { E.mkLihuaNew(S); save(); finishShenyuan(); });
+      });
+    } else {
+      setRich(h.find('WSymk3/node_res/node_fail/label_res'), r.text);
+      h.on('WSymk3/node_res/node_fail/btn_confirm', function () { finishShenyuan(); });
+    }
+    return h;
+  }
+  function winShenyuan4(onClose) {
+    var h = addLayer('WSymk4');
+    var info = E.mkYhInfo(S);
+    setRich(h.find('WSymk4/node_scr/label_desc'), info.desc);
+    var tpl = h.find('WSymk4/node_clone').cloneNode(true); h.hide('node_clone');
+    var content = h.find('WSymk4/node_scr/New ScrollView/view/content'); content.dataset.manual = '1';
+    content.style.left = '0px'; content.style.top = '0px'; content.style.width = '692px';
+    var view = h.find('WSymk4/node_scr/New ScrollView/view'); view.style.overflowY = 'auto'; view.style.overflowX = 'hidden';
+    function render() {
+      setRich(h.find('WSymk4/node_scr/label_desc'), info.desc);
+      content.innerHTML = '';
+      info.list.forEach(function (it, i) {
+        var el = tpl.cloneNode(true); el.style.display = '';
+        el.style.position = 'absolute'; el.style.left = '0px'; el.style.top = (i * 178) + 'px'; el.style.bottom = 'auto';
+        setRich(qp(el, 'label_name/label_name'), itemStr(it.name, it.grade));
+        setLabel(qp(el, 'label_pin/label_pin'), it.pinText);
+        setLabel(qp(el, 'label_power/label_power'), showVal(it.power));
+        var b = qp(el, 'btn_xiulian');
+        if (b) b.onclick = function () {
+          var lid = it.id, lh = it.lh_power;
+          winShenyuan5(lid, lh, function () { E.mkLihuaOwn(S, lid); save(); info = E.mkYhInfo(S); render(); });
+        };
+        content.appendChild(el);
+      });
+      content.style.height = Math.max(710, info.list.length * 178) + 'px';
+      relayout(h);
+    }
+    h.on('WSymk4/btn_exit', function () { removeLayer(h); if (onClose) onClose(); refreshHall(); });
+    render();
+    return h;
+  }
+  function winShenyuan5(id, lhPower, onOk) {
+    var h = addLayer('WSymk5');
+    setRich(h.find('WSymk5/node_res/label_res'), '炼化后，异火消失，战力+' + showVal(lhPower) + '%，你确定要将该异火炼化吗？');
+    h.on('WSymk5/btn_confirm', function () { removeLayer(h); if (onOk) onOk(); refreshHall(); });
+    h.on('WSymk5/btn_over', function () { removeLayer(h); refreshHall(); });
+    return h;
+  }
+
   /* ---------------- 窗口注册表 ---------------- */
   var WINS = { WXinxi: winXinxi, WGongfa: winGongfa, WLingshou: function () { winBagList('ls'); }, WLingqi: function () { winBagList('lq'); }, WDanyao: winDanyao, WChuwj: winChuwj, WZongmen: winZongmen, WHurt: winHurt, WJiaowang: winJiaowang };
 
@@ -3072,6 +3221,48 @@
         if (kind === 'Zongmenchanye') return cyMain;
         if (kind === 'Zongmenchanye1') return winZongmenchanye1(cya, { ok: true, win: true, data: [1, 45] }, cyMain);
         return winZongmenchanye1(cya, { ok: true, win: false, data: null }, cyMain);
+      }
+      if (kind === 'Shenyuan1' || kind === 'Shenyuan' || kind === 'ShenyuanKillWin' || kind === 'ShenyuanKillLose' || kind === 'ShenyuanEscape' || kind === 'ShenyuanYh' || kind === 'ShenyuanLh') {
+        L.slice().forEach(function (x) { if (/^WSymk/.test(x.name)) removeLayer(x); });
+        var sma = D.actions.filter(function (x) { return x.id === 931; })[0];
+        S.actInfo.totalDays = 30; S.actInfo.curAction = sma; S.actInfo.pending = null;
+        if (S.actInfo.actList.indexOf(931) < 0) S.actInfo.actList.push(931);
+        S.base.state = Math.max(S.base.state || 1, 13);
+        S.base.zhiwei = S.base.zhiwei || 1;
+        S.mkInfo = null; E.mkEnsure(S); E.mkSetData(S);
+        if (kind === 'Shenyuan1') return winShenyuan1(sma);
+        var smi = E.mkListInfo(S), smIdx = 0;
+        for (var sx = 0; sx < smi.length; sx++) { if (smi[sx].canEnter) { smIdx = smi[sx].idx; break; } }
+        E.mkEnter(S, smIdx);
+        if (kind === 'Shenyuan') return winShenyuan(sma);
+        if (kind === 'ShenyuanKillWin') {
+          S.yh.list = [];
+          var sOld = Math.random; Math.random = function () { return 0; };
+          var skr = E.mkKill(S); Math.random = sOld;
+          if (!skr || !skr.win || !skr.award) {
+            var yk = Object.keys(D.yih)[0]; S.mkInfo.award = Number(yk);
+            skr = { ok: true, win: true, award: Number(yk), yh: D.yih[yk], count: 0, max: 5, pinText: '' };
+          }
+          return winShenyuan3(sma, skr);
+        }
+        if (kind === 'ShenyuanKillLose') {
+          S.mkInfo.xm.power = 99999999;
+          var sOld2 = Math.random; Math.random = function () { return 0.9; };
+          var skl = E.mkKill(S); Math.random = sOld2;
+          return winShenyuan3(sma, skl);
+        }
+        if (kind === 'ShenyuanEscape') {
+          var sOld3 = Math.random; Math.random = function () { return 0; };
+          var sker = E.mkEscape(S); Math.random = sOld3;
+          return winShenyuan2(sma, sker);
+        }
+        if (kind === 'ShenyuanYh') {
+          var yids = Object.keys(D.yih).slice(0, 3).map(Number);
+          S.yh.list = yids;
+          return winShenyuan4(function () { });
+        }
+        var yid0 = Object.keys(D.yih)[0];
+        return winShenyuan5(Number(yid0), (D.yih[yid0] || {}).lh_power || 10, function () { });
       }
       if (kind === 'Tufa') {
         if (!S.role.list.length) E.initNewRole(S, 1, 1, S.zm.zmid);
