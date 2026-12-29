@@ -318,7 +318,7 @@
   function enterHall() {
     L.forEach(function (h) { h.destroy(); }); L = []; hall = null; PEND = null;
     hall = addLayer('VHall');
-    try { hall.outer.classList.add('hall-theme', 'hall-' + (localStorage.getItem('xxrs_hall_theme') || 'a')); } catch (e) { hall.outer.classList.add('hall-theme', 'hall-a'); }
+    try { hall.outer.classList.add('hall-theme', 'hall-' + (localStorage.getItem('xxrs_hall_theme') || 'b')); } catch (e) { hall.outer.classList.add('hall-theme', 'hall-b'); }
     var stSpr = hall.find('node_top/node_state').querySelector('.og-sprite'); if (stSpr) stSpr.style.display = 'none';
     wireHall(hall);
     refreshHall();
